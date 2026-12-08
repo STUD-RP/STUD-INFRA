@@ -1,0 +1,11 @@
+---
+# Configuration non sensible de vm-erp (commitée en clair).
+
+# Comptes personnels déjà présents sur la VM : access.yml y AJOUTE ces clés (sans retirer les autres).
+personal_ssh_keys:
+  tom: "{{ team_ssh_keys.tom }}"
+
+# Comptes qui gardent la connexion SSH par mot de passe ; tous les autres : clé uniquement.
+# tom : à retirer quand il a confirmé qu'il se connecte avec sa clé.
+ssh_password_users:
+  - tom

@@ -35,6 +35,15 @@
     key: "{{ team_ssh_keys.values() | join('\n') }}"
     exclusive: true
 
+# Comptes personnels existants (ex. tom) : on ajoute la clé sans toucher aux autres
+- name: Ajouter les clés SSH des comptes personnels
+  ansible.posix.authorized_key:
+    user: "{{ item.key }}"
+    key: "{{ item.value }}"
+  loop: "{{ personal_ssh_keys | default({}) | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
 # Lancé depuis le poste : prouve que le compte est utilisable avant de couper les autres accès
 - name: Vérifier la connexion SSH par clé avec le compte {{ automation_user }}
   become: false
