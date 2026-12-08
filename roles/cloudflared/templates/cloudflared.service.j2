@@ -1,0 +1,17 @@
+# Géré par Ansible (rôle cloudflared) : ne pas modifier à la main.
+[Unit]
+Description=Cloudflare Tunnel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+TimeoutStartSec=0
+# Fournit TUNNEL_TOKEN (fichier 0600, root)
+EnvironmentFile=/etc/cloudflared/tunnel.env
+ExecStart=/usr/bin/cloudflared --no-autoupdate tunnel run
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

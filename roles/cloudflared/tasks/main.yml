@@ -1,0 +1,86 @@
+---
+# Connecteur du tunnel Cloudflare de Tom (tunnel géré à distance : les routes nom → port
+# se règlent dans le tableau de bord Cloudflare, pas ici).
+# Équivalent de « cloudflared service install <jeton> », mais le jeton reste dans le vault
+# et dans un fichier lisible par root uniquement (pas dans l'unité systemd, lisible par tous).
+
+- name: Vérifier que le jeton du tunnel est défini
+  ansible.builtin.assert:
+    that: cloudflared_tunnel_token | default('') | length > 0
+    fail_msg: cloudflared_tunnel_token manque dans inventory/host_vars/{{ inventory_hostname }}/secrets.yml
+    quiet: true
+
+- name: Récupérer la clé de signature du dépôt Cloudflare
+  ansible.builtin.get_url:
+    url: https://pkg.cloudflare.com/cloudflare-main.gpg
+    dest: /usr/share/keyrings/cloudflare-main.gpg
+    mode: "0644"
+  register: cloudflared_key
+
+- name: Déclarer le dépôt apt de cloudflared
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/cloudflared.sources
+    content: |
+      # Géré par Ansible (rôle cloudflared)
+      Types: deb
+      URIs: https://pkg.cloudflare.com/cloudflared
+      Suites: any
+      Components: main
+      Signed-By: /usr/share/keyrings/cloudflare-main.gpg
+    mode: "0644"
+  register: cloudflared_repo
+
+- name: Mettre à jour l'index apt après ajout du dépôt
+  ansible.builtin.apt:
+    update_cache: true
+  when: cloudflared_key is changed or cloudflared_repo is changed
+
+- name: Installer cloudflared
+  ansible.builtin.apt:
+    name: cloudflared
+    state: present
+  # En --check le dépôt n'est pas réellement ajouté : paquet introuvable, c'est attendu
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Créer /etc/cloudflared
+  ansible.builtin.file:
+    path: /etc/cloudflared
+    state: directory
+    mode: "0755"
+
+- name: Déposer le jeton du tunnel (root uniquement)
+  ansible.builtin.copy:
+    dest: /etc/cloudflared/tunnel.env
+    content: "TUNNEL_TOKEN={{ cloudflared_tunnel_token }}\n"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  notify: Redémarrer cloudflared
+
+- name: Déposer le service systemd
+  ansible.builtin.template:
+    src: cloudflared.service.j2
+    dest: /etc/systemd/system/cloudflared.service
+    mode: "0644"
+  notify: Redémarrer cloudflared
+
+- name: Activer et démarrer cloudflared
+  ansible.builtin.systemd_service:
+    name: cloudflared
+    enabled: true
+    state: started
+    daemon_reload: true
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Appliquer les changements avant la vérification
+  ansible.builtin.meta: flush_handlers
+
+- name: Attendre que le tunnel soit connecté à Cloudflare
+  ansible.builtin.command: journalctl -u cloudflared --since "-3min" --no-pager -q
+  register: cloudflared_log
+  until: "'Registered tunnel connection' in cloudflared_log.stdout"
+  retries: 12
+  delay: 5
+  changed_when: false
+  when: not ansible_check_mode

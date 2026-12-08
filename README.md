@@ -109,6 +109,7 @@ roles/                   rôles appelés par les playbooks
 | `general.yml` | réglages système de base (fuseau horaire Europe/Paris) |
 | `fail2ban.yml` | fail2ban, prison SSH : ban de 1h après 4 échecs |
 | `ssh_hardening.yml` | SSH : clé uniquement (sauf comptes de `ssh_password_users`), pas de root, pas de X11 |
+| `cloudflared.yml` | connecteur du tunnel Cloudflare (jeton dans le vault, routes réglées dans le tableau de bord Cloudflare) |
 
 ## Feuille de route
 

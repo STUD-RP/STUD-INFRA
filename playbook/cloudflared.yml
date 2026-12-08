@@ -1,0 +1,9 @@
+---
+# Connecteur du tunnel Cloudflare (jeton dans le vault : cloudflared_tunnel_token).
+#   ansible-playbook playbook/cloudflared.yml -e target=vm-erp --check --diff
+#   ansible-playbook playbook/cloudflared.yml -e target=vm-erp
+- name: Exposition — tunnel Cloudflare
+  hosts: "{{ target | default('none') }}"
+  become: true
+  roles:
+    - role: cloudflared
