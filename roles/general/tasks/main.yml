@@ -1,0 +1,4 @@
+---
+- name: Régler le fuseau horaire
+  community.general.timezone:
+    name: "{{ timezone }}"

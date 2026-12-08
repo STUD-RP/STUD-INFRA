@@ -1,0 +1,15 @@
+# Généré par Ansible (rôle fail2ban) : ne pas modifier à la main.
+# Seule la prison SSH est activée.
+[DEFAULT]
+ignoreip = 127.0.0.1/8 ::1 {{ fail2ban_ignoreip | join(' ') }}
+maxretry = {{ fail2ban_maxretry }}
+
+[sshd]
+enabled = true
+mode = aggressive
+port = {{ fail2ban_ssh_port }}
+bantime = {{ fail2ban_bantime }}
+# Lecture du journal systemd : sur Ubuntu, l'unité est ssh.service, et depuis OpenSSH 9.8
+# les échecs sont écrits par sshd-session (toujours rattaché à ssh.service)
+backend = systemd
+journalmatch = _SYSTEMD_UNIT=ssh.service

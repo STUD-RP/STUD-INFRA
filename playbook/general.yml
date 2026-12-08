@@ -1,0 +1,8 @@
+---
+# Réglages système de base (fuseau horaire).
+#   ansible-playbook playbook/general.yml -e target=vm-erp
+- name: Système — réglages de base
+  hosts: "{{ target | default('none') }}"
+  become: true
+  roles:
+    - role: general

@@ -1,0 +1,9 @@
+---
+# fail2ban, prison SSH uniquement (ban de 1h après 4 échecs).
+#   ansible-playbook playbook/fail2ban.yml -e target=vm-erp --check --diff
+#   ansible-playbook playbook/fail2ban.yml -e target=vm-erp
+- name: Sécurité — fail2ban (SSH)
+  hosts: "{{ target | default('none') }}"
+  become: true
+  roles:
+    - role: fail2ban

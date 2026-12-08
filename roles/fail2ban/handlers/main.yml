@@ -1,0 +1,7 @@
+---
+- name: Restart fail2ban
+  ansible.builtin.service:
+    name: fail2ban
+    state: restarted
+  # En --check, le paquet n'est pas réellement installé sur un serveur neuf
+  ignore_errors: "{{ ansible_check_mode }}"

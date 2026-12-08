@@ -1,0 +1,9 @@
+---
+# Port SSH surveillé : suit ansible_port de l'inventaire
+fail2ban_ssh_port: "{{ ansible_port | default(22) }}"
+fail2ban_maxretry: 4
+# 1h plutôt que 24h : SSH n'est joignable que par le VPN et n'accepte que des clés,
+# un ban long bloquerait surtout un membre de l'équipe qui se trompe de clé.
+fail2ban_bantime: 1h
+# IP jamais bannies, en plus de localhost
+fail2ban_ignoreip: []
