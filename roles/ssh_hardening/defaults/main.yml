@@ -1,0 +1,3 @@
+---
+# Comptes autorisés à se connecter par mot de passe (exception) ; tous les autres : clé uniquement
+ssh_password_users: []

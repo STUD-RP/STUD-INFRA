@@ -1,0 +1,9 @@
+---
+# Durcissement SSH : plus de mot de passe (sauf exceptions ssh_password_users), plus de root, pas de X11.
+#   ansible-playbook playbook/ssh_hardening.yml -e target=vm-erp --check --diff
+#   ansible-playbook playbook/ssh_hardening.yml -e target=vm-erp
+- name: Sécurité — durcissement SSH
+  hosts: "{{ target | default('none') }}"
+  become: true
+  roles:
+    - role: ssh_hardening

@@ -1,0 +1,39 @@
+---
+# Une config sshd invalide rechargée couperait SSH : on la teste en entier avant tout rechargement,
+# et on retire le fichier si le test échoue.
+- name: Durcir la configuration SSH
+  block:
+    - name: Déposer la configuration de durcissement
+      ansible.builtin.template:
+        src: 10-studrp-hardening.conf.j2
+        dest: /etc/ssh/sshd_config.d/10-studrp-hardening.conf
+        owner: root
+        group: root
+        mode: "0644"
+      register: ssh_hardening_conf
+
+    - name: Tester la configuration complète de sshd
+      ansible.builtin.command: sshd -t
+      changed_when: false
+  rescue:
+    - name: Retirer la configuration invalide
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d/10-studrp-hardening.conf
+        state: absent
+
+    - name: Arrêter ici
+      ansible.builtin.fail:
+        msg: "sshd -t a refusé la configuration : fichier retiré, SSH inchangé."
+
+- name: Recharger sshd
+  ansible.builtin.service:
+    name: ssh
+    state: reloaded
+  when: ssh_hardening_conf is changed
+
+# Nouvelle connexion SSH après rechargement : prouve que l'accès par clé fonctionne toujours
+- name: Fermer la connexion SSH en cours
+  ansible.builtin.meta: reset_connection
+
+- name: Vérifier l'accès SSH par clé
+  ansible.builtin.ping:

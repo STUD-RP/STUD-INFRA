@@ -1,0 +1,13 @@
+# Géré par Ansible (rôle ssh_hardening) : ne pas modifier à la main.
+# Chargé avant 50-cloud-init.conf : pour sshd, la première valeur lue l'emporte.
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+X11Forwarding no
+{% if ssh_password_users | length > 0 %}
+
+# Exception : ces comptes gardent la connexion par mot de passe.
+# Un bloc Match dans un fichier inclus s'arrête à la fin de ce fichier.
+Match User {{ ssh_password_users | join(',') }}
+    PasswordAuthentication yes
+{% endif %}

@@ -108,15 +108,16 @@ roles/                   rôles appelés par les playbooks
 | `access.yml` | compte `ansible` et clés SSH de l'équipe |
 | `general.yml` | réglages système de base (fuseau horaire Europe/Paris) |
 | `fail2ban.yml` | fail2ban, prison SSH : ban de 1h après 4 échecs |
+| `ssh_hardening.yml` | SSH : clé uniquement (sauf comptes de `ssh_password_users`), pas de root, pas de X11 |
 
 ## Feuille de route
 
 | Étape | Contenu | État |
 |---|---|---|
 | 0. Socle du dépôt | Ansible en conteneur, vault, hook, inventaire vide | fait |
-| 1. Serveur durci | compte Ansible et clés SSH, durcissement SSH, fuseau horaire, fail2ban | en cours |
-| 2. Docker et HTTPS | Docker, nginx en reverse proxy, certificats Let's Encrypt, pare-feu | à faire |
-| 3. Première application en ligne | rôle de déploiement d'une application (compose + secrets + vhost) | à faire |
+| 1. Serveur durci | compte Ansible et clés SSH, durcissement SSH, fuseau horaire, fail2ban | fait |
+| 2. Docker et HTTPS | Docker, pare-feu, Cloudflare Tunnel (HTTPS sans ouvrir de port) | à faire |
+| 3. Première application en ligne | rôle de déploiement d'une application (compose + secrets + route du tunnel) | à faire |
 | 4. CI/CD | workflows communs : build et push des images, déclenchement du déploiement | à faire |
 | 5. Sauvegardes | dump des bases, sauvegarde chiffrée hors serveur, test de restauration | à faire |
 | 6. Supervision | métriques, logs, sondes `/health` des applications, alertes | à faire |
