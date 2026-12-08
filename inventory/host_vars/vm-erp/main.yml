@@ -5,7 +5,5 @@
 personal_ssh_keys:
   tom: "{{ team_ssh_keys.tom }}"
 
-# Comptes qui gardent la connexion SSH par mot de passe ; tous les autres : clé uniquement.
-# tom : à retirer quand il a confirmé qu'il se connecte avec sa clé.
-ssh_password_users:
-  - tom
+# Comptes qui gardent la connexion SSH par mot de passe (exception) ; tous les autres : clé uniquement.
+ssh_password_users: []
