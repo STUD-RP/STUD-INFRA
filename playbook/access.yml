@@ -1,0 +1,13 @@
+---
+# Compte "ansible" (connexion par clé uniquement, sudo sans mot de passe) et clés SSH de l'équipe.
+#
+# Première fois, le compte n'existe pas encore : connexion en admin, mot de passe sudo demandé au lancement
+#   ansible-playbook playbook/access.yml -e target=vm-erp -e ansible_user=admin -K
+#
+# Ensuite, pour ajouter ou retirer une clé (inventory/group_vars/all.yml) :
+#   ansible-playbook playbook/access.yml -e target=vm-erp
+- name: Accès — compte ansible et clés SSH de l'équipe
+  hosts: "{{ target | default('none') }}"
+  become: true
+  roles:
+    - role: access

@@ -1,0 +1,11 @@
+---
+# Compte utilisé par Ansible sur les serveurs (créé par playbook/access.yml) :
+# connexion par clé SSH uniquement, sudo sans mot de passe.
+automation_user: ansible
+
+# Clés SSH publiques autorisées sur le compte {{ automation_user }}.
+# Une clé publique n'est pas un secret : elle peut être commitée.
+# La liste fait foi : une clé retirée d'ici est supprimée du serveur au passage suivant de access.yml.
+team_ssh_keys:
+  djelal: "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCoIbrdUkyjXaEfr9M4rKwtNV+W3CZVkirR3OTn7t+GvXrMUC3FoUbxyGnY3vp8FZseE8aAQXg1X7lCu+kLyB1wzfoPZcHkKXIykBbTqg5WhpzYWG88Gp4gEqv/f+Q9Mdgnx8Qg1mZBOajuNKgjv+xrVWbU/k7hpDppXH1aWxgvSdy78Bq/AxqJ0ibZ53KG2HgjDwtNd7Twx12l9HnkT9E8VkCfegLg5KtZSFafAXSgUHp8j3zHqJJuga4Vxl9z38msewJhyAkdXpptNJA5W1yvvX+IO1o8Dm5jJn5UGYTcgOpRlFKJxaumLftn6YTK//oEx3pDP8Xi1TEw0SY3I1Fhhlyio/fFwrXe2Pr/3swJLKqvTaHE54KbDO0GVyu1oUU1v/Rq23WBTeuxCBtS1qE5wOSEZf6jGDu9V3j27Zs4r2MrJzFkc+k+onfVRcNuRb+j1h9Dg3lsw23T+YlxnqZm/+9Gs9XDUnIZhTZm8bDm+hJTMFK9A/gdourTWXMORSc= djelal"
+  # paolo: "ssh-ed25519 AAAA... paolo"

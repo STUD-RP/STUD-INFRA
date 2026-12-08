@@ -1,0 +1,46 @@
+---
+# Compte {{ automation_user }} : utilisé par Ansible, connexion par clé SSH uniquement, sudo sans mot de passe.
+# Les clés autorisées sont exactement celles de team_ssh_keys (inventory/group_vars/all.yml).
+
+- name: Vérifier qu'au moins une clé SSH est déclarée
+  ansible.builtin.assert:
+    that: team_ssh_keys | default({}) | length > 0
+    fail_msg: >-
+      team_ssh_keys est vide (inventory/group_vars/all.yml) :
+      le compte {{ automation_user }} deviendrait inaccessible.
+    quiet: true
+
+- name: Créer le compte {{ automation_user }} (mot de passe verrouillé)
+  ansible.builtin.user:
+    name: "{{ automation_user }}"
+    shell: /bin/bash
+    create_home: true
+    password_lock: true
+
+- name: Autoriser {{ automation_user }} à utiliser sudo sans mot de passe
+  ansible.builtin.copy:
+    dest: "/etc/sudoers.d/{{ automation_user }}"
+    content: |
+      # Géré par Ansible (rôle access)
+      {{ automation_user }} ALL=(ALL) NOPASSWD:ALL
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+
+# exclusive : toute clé absente de team_ssh_keys est retirée du serveur
+- name: Déposer les clés SSH de l'équipe
+  ansible.posix.authorized_key:
+    user: "{{ automation_user }}"
+    key: "{{ team_ssh_keys.values() | join('\n') }}"
+    exclusive: true
+
+# Lancé depuis le poste : prouve que le compte est utilisable avant de couper les autres accès
+- name: Vérifier la connexion SSH par clé avec le compte {{ automation_user }}
+  become: false
+  delegate_to: localhost
+  ansible.builtin.command: >-
+    ssh -p {{ ansible_port | default(22) }} -o BatchMode=yes -o ConnectTimeout=10
+    -o UserKnownHostsFile={{ playbook_dir }}/../known_hosts -o StrictHostKeyChecking=accept-new
+    {{ automation_user }}@{{ ansible_host }} sudo -n true
+  changed_when: false
