@@ -1,0 +1,19 @@
+# Généré par `make init` (UID du poste)
+.env
+
+# Mot de passe Ansible Vault : jamais dans le repo
+.vault_pass*
+
+# Profils VPN (certificat et clé privée personnels)
+*.ovpn
+
+# Fichiers temporaires de ansible-vault edit
+*.dec
+
+# Éditeurs
+.idea/
+.vscode/
+
+# Python / Ansible
+__pycache__/
+*.retry

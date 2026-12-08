@@ -1,0 +1,10 @@
+#!/bin/sh
+# Refuse le commit si un secrets.yml stagé n'est pas chiffré avec Ansible Vault.
+# Installé par `make init` (git config core.hooksPath .githooks).
+for file in $(git diff --cached --name-only --diff-filter=d | grep 'secrets\.yml$'); do
+    if ! git show ":$file" | head -n 1 | grep -q '^\$ANSIBLE_VAULT'; then
+        echo "ERREUR : $file n'est pas chiffré."
+        echo "Lancer 'make encrypt' puis 'git add' avant de commiter."
+        exit 1
+    fi
+done

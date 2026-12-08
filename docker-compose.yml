@@ -1,0 +1,21 @@
+services:
+  ansible:
+    build:
+      context: .
+      args:
+        DOCKER_UID: "${DOCKER_UID:-1000}"
+    # HOST_HOME vient de .env (make init) plutôt que `~` : avec Docker installé en snap,
+    # `~` désigne ~/snap/docker/<rev>/ et non le vrai dossier personnel.
+    volumes:
+      - .:/ansible
+      # Clés SSH de l'utilisateur, en lecture seule
+      - ${HOST_HOME:?lancer make init}/.ssh:/home/ansible/.ssh:ro
+      # Mot de passe Ansible Vault de l'équipe (créé par `make init`)
+      - ${HOST_HOME:?lancer make init}/.vault_pass_studrp:/home/ansible/.vault_pass_studrp:ro
+      # Agent SSH de l'hôte s'il tourne ; sinon ssh se rabat sur les clés de ~/.ssh
+      - ${SSH_AUTH_SOCK:-/dev/null}:/ssh-agent
+    environment:
+      - HOME=/home/ansible
+      - SSH_AUTH_SOCK=/ssh-agent
+    stdin_open: true
+    tty: true
