@@ -1,0 +1,21 @@
+# STUD'RP ADMIN (STUD-RP/STUD-Administration) : https://stud-admin.tompr.fr
+services:
+  web:
+    image: ghcr.io/stud-rp/admin-web
+    port: 4000
+    public: true
+    health: /server/health
+    env:
+      WEB_URL: https://stud-admin.tompr.fr
+      API_INTERNAL_URL: http://admin-api:4500
+      KEYCLOAK_URL: https://stud-api.tompr.fr/auth
+  api:
+    image: ghcr.io/stud-rp/admin-api
+    port: 4500
+    health: /health
+    database: true
+    env:
+      WEB_URL: https://stud-admin.tompr.fr
+      KEYCLOAK_URL: https://stud-api.tompr.fr/auth
+      KEYCLOAK_INTERNAL_URL: http://keycloak:8080/auth
+      GATEWAY_URL: http://gateway-api:8080
