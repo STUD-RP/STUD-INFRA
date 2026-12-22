@@ -123,13 +123,13 @@ roles/                   rôles appelés par les playbooks
 | `firewall.yml` | pare-feu nftables : SSH seulement depuis `firewall_ssh_sources`, conteneurs injoignables depuis le réseau |
 | `ssh_hardening.yml` | SSH : clé uniquement (sauf comptes de `ssh_password_users`), pas de root, pas de X11 |
 | `cloudflared.yml` | connecteur du tunnel Cloudflare (jeton dans le vault, routes réglées dans le tableau de bord Cloudflare) |
-| `apps.yml` | services communs (PostgreSQL, relais SMTP vers Brevo), applications de `apps/*.yml` (avec leur Redis si `redis: true`), mise à jour automatique des images toutes les 5 min. **Appliqué automatiquement par le serveur à chaque commit sur `main`** |
+| `apps.yml` | services communs (PostgreSQL, relais SMTP vers Brevo), applications de `apps/*.yml` (avec leur Redis si `redis: true`), mise à jour automatique des images toutes les 5 min, Keycloak (voir plus bas). **Appliqué automatiquement par le serveur à chaque commit sur `main`** |
 | `deploy.yml` | déploiement continu (`studrp-deploy`) et alertes e-mail ; à lancer une fois, puis après une modification du rôle `deploy` ou du mot de passe vault |
 
 ## Déploiement continu
 
 Le serveur applique lui-même `playbook/apps.yml` à chaque nouveau commit sur `main`. C'est le cas d'un merge
-de PR `apps/<application>.yml`, d'une modification des rôles `postgres`, `smtp` et `app`, ou d'un secret ajouté au vault.
+de PR `apps/<application>.yml`, d'une modification des rôles `postgres`, `smtp`, `app` et `keycloak`, ou d'un secret ajouté au vault.
 Il n'est joignable ni depuis GitHub ni depuis internet, c'est donc lui qui interroge GitHub toutes les 5 minutes.
 Le pare-feu, SSH, fail2ban et cloudflared restent appliqués à la main, depuis un poste sur le VPN.
 
@@ -153,6 +153,34 @@ sudo studrp-deploy --force                   # appliquer main tout de suite
 sudo systemctl stop studrp-deploy.timer      # suspendre (ex. avant de lancer apps.yml à la main)
 sudo systemctl start studrp-deploy.timer     # reprendre
 ```
+
+## Keycloak
+
+Keycloak commun ([keycloak-auth](https://github.com/STUD-RP/keycloak-auth), realm `studrp`) : rôle `keycloak`, appliqué par
+`apps.yml` quand `keycloak_image` est défini dans host_vars. La configuration reprend `compose.prod.yaml` de keycloak-auth.
+
+- **Adresses** : `http://keycloak:8080/auth` sur le réseau `studrp`, pour les services et la gateway ;
+  `https://stud-api.tompr.fr/auth` pour les navigateurs, relayé par la gateway, qui bloque `/auth/admin`.
+  Émetteur des jetons : `https://stud-api.tompr.fr/auth/realms/studrp`.
+- **Base et secrets** : base `keycloak` dans le PostgreSQL commun. Les mots de passe de la base et du compte de démarrage
+  sont dans `/etc/studrp/keycloak/`. Les secrets des clients `<service>-service` et `gateway` sont des secrets partagés
+  (`/etc/studrp/shared/keycloak-*`), que les applications demandent dans `secrets:`. Tout est à sauvegarder.
+- **Realm importé au premier démarrage seulement.** Ensuite, les URL des fronts, les secrets des clients et les rôles se
+  changent dans Keycloak (`kcadm.sh` ou console, procédure dans `docs/architecture.md` de keycloak-auth), plus dans ce
+  dépôt. Supprimer un fichier `/etc/studrp/shared/keycloak-*` ne change pas le secret connu de Keycloak.
+- **Mise à jour** : changer `keycloak_image` (toujours une version figée) par une PR, après une sauvegarde de la base :
+  Keycloak migre sa base au démarrage.
+
+Console d'administration, depuis un poste sur le VPN, sur http://localhost:8090/auth/admin/ :
+
+```bash
+ssh -N -L 8090:127.0.0.1:8090 ansible@192.168.3.10  # tunnel vers la console (publiée sur 127.0.0.1 du serveur)
+sudo cat /etc/studrp/keycloak/bootstrap-admin       # sur le serveur : mot de passe du compte bootstrap-admin
+```
+
+Au premier accès, dans le realm `master` : créer un compte administrateur nominatif (rôle `admin`, OTP), se reconnecter
+avec, puis supprimer `bootstrap-admin`. Les comptes `STUDRP_ADMIN` se créent ensuite dans le realm `studrp`
+(groupe `/staff`, voir keycloak-auth).
 
 ## Pare-feu
 

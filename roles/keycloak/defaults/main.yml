@@ -1,0 +1,44 @@
+---
+# Keycloak commun (dépôt STUD-RP/keycloak-auth) : realm studrp, comptes des utilisateurs, jetons des services.
+# Sur le réseau studrp sous le nom « keycloak » (http://keycloak:8080/auth), comme le prévoient les contrats ;
+# la gateway le publie sous <keycloak_hostname>. Aucun port public. Console : tunnel SSH (README).
+#
+# Image publiée par l'équipe keycloak-auth, realm inclus (/opt/keycloak/data/import). Vide : Keycloak n'est
+# pas déployé. Toujours une version figée (sha-<commit>) : la changer met Keycloak à jour, avec migration
+# automatique de la base au démarrage (sauvegarder avant).
+keycloak_image: ""
+
+keycloak_container: studrp-keycloak
+keycloak_alias: keycloak
+keycloak_root: /opt/studrp/keycloak
+keycloak_mem_limit: 1g
+studrp_network: studrp
+
+# Base « keycloak » dans le PostgreSQL commun ; mot de passe généré dans <keycloak_secrets_dir>/database
+keycloak_db_name: keycloak
+keycloak_postgres_container: "{{ postgres_container | default('studrp-postgres') }}"
+keycloak_secrets_dir: /etc/studrp/keycloak
+
+# Console d'administration : publiée sur 127.0.0.1:<port> du serveur seulement (la gateway bloque /auth/admin)
+keycloak_admin_port: 8090
+keycloak_bootstrap_admin: bootstrap-admin
+
+# Secrets des clients confidentiels du realm : variable lue à l'import → identifiant de secret partagé.
+# Même dossier et même format que les secrets partagés du rôle app (app_shared_secrets dans host_vars) :
+# le service <application> reçoit la même valeur par « secrets: [NOM: keycloak-<application>] ».
+keycloak_shared_secrets_dir: /etc/studrp/shared
+keycloak_client_secrets:
+  STUD_SERVICE_SECRET: keycloak-student    # client stud-service
+  BACK_SERVICE_SECRET: keycloak-assoback   # client back-service
+  RMS_SERVICE_SECRET: keycloak-assorms     # client rms-service
+  ADMIN_SERVICE_SECRET: keycloak-admin     # client admin-service
+  MONEY_SERVICE_SECRET: keycloak-money     # client money-service
+  GATEWAY_CLIENT_SECRET: keycloak-gateway  # client gateway
+keycloak_secret_length: 48
+
+# À définir dans host_vars. Comme les secrets ci-dessus, ils ne sont lus qu'au PREMIER démarrage (import du
+# realm sur une base vide) : les changer ensuite se fait dans Keycloak (kcadm.sh ou console), pas ici.
+keycloak_hostname: ""     # URL publique, /auth compris : émetteur (iss) des jetons
+keycloak_web_urls: {}     # STUD_WEB_URL, BACK_WEB_URL, RMS_WEB_URL, ADMIN_WEB_URL : redirections, CORS
+keycloak_association_roles: bureau,student   # liste blanche des rôles d'association dans les jetons
+keycloak_smtp_from: "noreply@{{ smtp_domain | default('') }}"   # relais commun (rôle smtp)

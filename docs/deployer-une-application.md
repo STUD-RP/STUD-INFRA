@@ -20,6 +20,7 @@ STUD-INFRA ── PR apps/<app>.yml ── CI ── merge ──▶ main ◀─
 Navigateur ──▶ Cloudflare (HTTPS) ──▶ tunnel ──▶ vm-erp ───────────────────┘
                                                    ├─ frontend de chaque application
                                                    ├─ gateway (équipe 6) ──▶ API de chaque service
+                                                   ├─ Keycloak (comptes, jetons), relayé par la gateway sous /auth
                                                    └─ PostgreSQL (une base par application), relais SMTP
 ```
 
@@ -39,6 +40,8 @@ Le nom du fichier est imposé : il donne l'adresse publique et le nom des conten
 | Gateway (équipe 6) | `apps/gateway.yml` | https://stud-api.tompr.fr |
 
 Seul le service marqué `public: true` (le frontend, ou la gateway) est exposé sur internet. Les API ne sont joignables que par la gateway, sur le réseau interne du serveur, sous le nom `<application>-<service>` (ex. `http://admin-api:4500`). C'est ce que prévoient les contrats de [api-gateway](https://github.com/STUD-RP/api-gateway) (`https://api.<domaine>/api/<service>`).
+
+**Keycloak** (realm `studrp`) est hébergé par l'infra : rien à déclarer. Votre API l'appelle en interne sur `http://keycloak:8080/auth` (jetons de service, Admin API) ; les navigateurs passent par `https://stud-api.tompr.fr/auth`. L'émetteur (`iss`) des jetons est `https://stud-api.tompr.fr/auth/realms/studrp`. Le secret de votre client `<service>-service` est le secret partagé `keycloak-<application>` (voir [Secrets](#secrets)).
 
 ## Ce que votre dépôt doit fournir
 
@@ -163,6 +166,7 @@ services:
 | `gateway` | en-tête `X-Gateway-Secret` : prouve à un service que la requête vient de la gateway | gateway et toutes les applications |
 | `webhook-<application>` | signature des webhooks envoyés par la gateway à `<application>` | gateway et `<application>` |
 | `keycloak-<application>` | secret du client Keycloak `<service>-service` de l'application (jeton de service) | Keycloak et `<application>` |
+| `keycloak-gateway` | secret du client Keycloak `gateway` | Keycloak et gateway |
 
 ```yaml
   api:

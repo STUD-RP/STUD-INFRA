@@ -1,6 +1,6 @@
 ---
-# Applications des équipes : services communs (PostgreSQL, relais SMTP), puis chaque application déclarée dans `apps`
-# (inventory/host_vars/<hôte>/main.yml), et la mise à jour automatique toutes les 5 min.
+# Applications des équipes : services communs (PostgreSQL, relais SMTP), chaque application déclarée dans `apps`
+# (apps/*.yml) avec la mise à jour automatique toutes les 5 min, puis Keycloak (si keycloak_image est défini).
 #   ansible-playbook playbook/apps.yml -e target=vm-erp --check --diff
 #   ansible-playbook playbook/apps.yml -e target=vm-erp
 - name: Applications — services communs et applications des équipes
@@ -10,3 +10,6 @@
     - role: postgres
     - role: smtp
     - role: app
+    # Après les applications : un problème de Keycloak ne bloque pas leurs déploiements
+    - role: keycloak
+      when: keycloak_image | default('') | length > 0

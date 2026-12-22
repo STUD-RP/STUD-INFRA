@@ -40,8 +40,22 @@ app_shared_secrets:
   webhook-admin: [gateway, admin]        # ADMIN_WEBHOOK_SECRET
   webhook-money: [gateway, money]        # MONEY_WEBHOOK_SECRET
   # Secrets des clients Keycloak <service>-service (clientId de subscriptions.yaml), partagés avec Keycloak
+  # (« keycloak » : rôle keycloak, qui les lit à l'import du realm)
   keycloak-student: [keycloak, student]    # client stud-service
   keycloak-assoback: [keycloak, assoback]  # client back-service
   keycloak-assorms: [keycloak, assorms]    # client rms-service
   keycloak-admin: [keycloak, admin]        # client admin-service
   keycloak-money: [keycloak, money]        # client money-service
+  keycloak-gateway: [keycloak, gateway]    # client gateway
+# Keycloak commun (rôle keycloak, playbook/apps.yml), dépôt STUD-RP/keycloak-auth. Image vide : pas déployé.
+# Version figée (sha-<commit>) ; la changer met Keycloak à jour (sauvegarder la base avant).
+# Provisoire : image construite sur le serveur depuis keycloak-auth@1110d5e (realm ajouté), en attendant
+# ghcr.io/stud-rp/keycloak-auth publiée par l'équipe.
+keycloak_image: studrp/keycloak-auth:local-1110d5e
+# Lus seulement au premier démarrage (import du realm) : ensuite, à changer dans Keycloak (README)
+keycloak_hostname: https://stud-api.tompr.fr/auth   # relayé par la gateway (/auth)
+keycloak_web_urls:
+  STUD_WEB_URL: https://stud-student.tompr.fr
+  BACK_WEB_URL: https://stud-assoback.tompr.fr
+  RMS_WEB_URL: https://stud-assorms.tompr.fr
+  ADMIN_WEB_URL: https://stud-admin.tompr.fr
