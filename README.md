@@ -6,6 +6,8 @@ Ansible installe et sécurise le serveur, puis déploie les applications des aut
 images Docker. Le dépôt est construit étape par étape : on commence par le minimum qui fonctionne, puis on
 ajoute ce qui est utile au projet (voir [Feuille de route](#feuille-de-route)).
 
+**Équipes applicatives** : pour mettre votre application en ligne, lisez [Déployer une application](docs/deployer-une-application.md).
+
 ## Prérequis
 
 - [Docker](https://docs.docker.com/get-docker/) avec Docker Compose : Ansible tourne dans un conteneur, rien
@@ -110,6 +112,7 @@ roles/                   rôles appelés par les playbooks
 | `fail2ban.yml` | fail2ban, prison SSH : ban de 1h après 4 échecs |
 | `ssh_hardening.yml` | SSH : clé uniquement (sauf comptes de `ssh_password_users`), pas de root, pas de X11 |
 | `cloudflared.yml` | connecteur du tunnel Cloudflare (jeton dans le vault, routes réglées dans le tableau de bord Cloudflare) |
+| `apps.yml` | PostgreSQL commun, applications des équipes (`apps` dans `host_vars`), mise à jour automatique toutes les 5 min |
 
 ## Feuille de route
 
@@ -117,8 +120,8 @@ roles/                   rôles appelés par les playbooks
 |---|---|---|
 | 0. Socle du dépôt | Ansible en conteneur, vault, hook, inventaire vide | fait |
 | 1. Serveur durci | compte Ansible et clés SSH, durcissement SSH, fuseau horaire, fail2ban | fait |
-| 2. Docker et HTTPS | Docker, pare-feu, Cloudflare Tunnel (HTTPS sans ouvrir de port) | à faire |
-| 3. Première application en ligne | rôle de déploiement d'une application (compose + secrets + route du tunnel) | à faire |
-| 4. CI/CD | workflows communs : build et push des images, déclenchement du déploiement | à faire |
+| 2. Docker et HTTPS | Docker, Cloudflare Tunnel (HTTPS sans ouvrir de port), pare-feu | en cours (tunnel fait) |
+| 3. Première application en ligne | rôles `postgres` et `app` (compose + secrets + base + route du tunnel) | en cours (rôles écrits) |
+| 4. CI/CD | workflow commun `docker-publish.yml` (build et push sur GHCR), mise à jour automatique sur le serveur | en cours (écrits) |
 | 5. Sauvegardes | dump des bases, sauvegarde chiffrée hors serveur, test de restauration | à faire |
 | 6. Supervision | métriques, logs, sondes `/health` des applications, alertes | à faire |
