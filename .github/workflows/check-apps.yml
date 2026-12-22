@@ -1,0 +1,37 @@
+# Vérifie chaque pull request avant le merge : ce qui arrive sur main est appliqué automatiquement
+# par le serveur (studrp-deploy), il doit donc être valide.
+#   - apps/*.yml : règles du guide (scripts/check_apps.py), images présentes et publiques sur ghcr.io
+#   - playbook/apps.yml : syntaxe Ansible
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  apps:
+    name: applications et playbook
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Installer les outils
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pyyaml==6.0.2 ansible==13.1.0
+
+      - name: Vérifier les fichiers apps/*.yml
+        run: '"$RUNNER_TEMP/venv/bin/python" scripts/check_apps.py'
+
+      - name: Vérifier la syntaxe du playbook appliqué au merge
+        # Le vault n'est pas nécessaire pour la syntaxe : faux mot de passe
+        run: |
+          echo "pas-le-vrai" > "$RUNNER_TEMP/vault_pass"
+          ANSIBLE_VAULT_PASSWORD_FILE="$RUNNER_TEMP/vault_pass" \
+            "$RUNNER_TEMP/venv/bin/ansible-playbook" playbook/apps.yml --syntax-check -e target=vm-erp
