@@ -121,7 +121,7 @@ roles/                   rôles appelés par les playbooks
 | 0. Socle du dépôt | Ansible en conteneur, vault, hook, inventaire vide | fait |
 | 1. Serveur durci | compte Ansible et clés SSH, durcissement SSH, fuseau horaire, fail2ban | fait |
 | 2. Docker et HTTPS | Docker, Cloudflare Tunnel (HTTPS sans ouvrir de port), pare-feu | en cours (tunnel fait) |
-| 3. Première application en ligne | rôles `postgres` et `app` (compose + secrets + base + route du tunnel) | en cours (rôles écrits) |
-| 4. CI/CD | workflow commun `docker-publish.yml` (build et push sur GHCR), mise à jour automatique sur le serveur | en cours (écrits) |
+| 3. Première application en ligne | rôles `postgres` et `app` (compose + secrets + base + route du tunnel) | en cours (PostgreSQL et rôle `app` en service, testés ; aucune application déployée) |
+| 4. CI/CD | workflow commun `docker-publish.yml` (build et push sur GHCR), mise à jour automatique sur le serveur | en cours (mise à jour et retour arrière testés sur le serveur ; workflow à essayer par une équipe) |
 | 5. Sauvegardes | dump des bases, sauvegarde chiffrée hors serveur, test de restauration | à faire |
 | 6. Supervision | métriques, logs, sondes `/health` des applications, alertes | à faire |

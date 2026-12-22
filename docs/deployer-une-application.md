@@ -2,7 +2,7 @@
 
 Chaque équipe publie les images Docker de son application. L'équipe infra (équipe 7) les fait tourner sur le serveur `vm-erp` et les expose en HTTPS. Pour mettre en ligne une nouvelle version, il suffit de publier une image avec le tag `latest`. Le serveur la récupère dans les 5 minutes.
 
-> État : le serveur, le tunnel HTTPS et le workflow commun sont prêts. PostgreSQL commun et la mise à jour automatique sont écrits et en cours de mise en service par l'équipe infra.
+> État : le serveur, le tunnel HTTPS, le workflow commun, PostgreSQL et la mise à jour automatique (avec retour arrière) sont en service. Les adresses publiques seront actives dès que les routes du tunnel seront configurées.
 
 ## Vue d'ensemble
 

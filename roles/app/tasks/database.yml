@@ -10,7 +10,8 @@
 
 - name: "{{ app.key }} | Créer l'utilisateur et la base {{ app_db_name }}"
   ansible.builtin.command:
-    cmd: docker exec -i {{ app_postgres_container }} psql -U postgres -v ON_ERROR_STOP=1 -q
+    # Sans -q : psql affiche « CREATE ROLE » / « CREATE DATABASE » seulement si \gexec a créé quelque chose
+    cmd: docker exec -i {{ app_postgres_container }} psql -U postgres -v ON_ERROR_STOP=1
     stdin: |
       SELECT 'CREATE ROLE {{ app_db_name }} LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{{ app_db_name }}')\gexec
       ALTER ROLE {{ app_db_name }} WITH LOGIN PASSWORD '{{ app_secret.database_password }}';
