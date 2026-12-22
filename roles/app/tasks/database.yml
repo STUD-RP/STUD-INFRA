@@ -1,21 +1,22 @@
 ---
 # Base et utilisateur <app> dans le PostgreSQL commun ; personne d'autre ne peut s'y connecter.
 # Mot de passe : app_secrets.<app>.database_password (vault) s'il existe, sinon généré une fois sur le
-# serveur et gardé dans app_generated_secrets_dir (rien à ajouter au vault pour une nouvelle application).
+# serveur et gardé dans <app_generated_secrets_dir>/<app>/database (rien à ajouter au vault).
 - name: "{{ app.key }} | Générer le mot de passe de la base (s'il n'est pas dans le vault)"
   when: app_secret.database_password is not defined
   block:
-    - name: "{{ app.key }} | Créer {{ app_generated_secrets_dir }}"
+    - name: "{{ app.key }} | Créer {{ app_secret_dir }}"
       ansible.builtin.file:
-        path: "{{ app_generated_secrets_dir }}"
+        path: "{{ item }}"
         state: directory
         owner: root
         group: root
         mode: "0700"
+      loop: ["{{ app_generated_secrets_dir }}", "{{ app_secret_dir }}"]
 
     - name: "{{ app.key }} | Créer le mot de passe (seulement s'il n'existe pas encore)"
       ansible.builtin.copy:
-        dest: "{{ app_generated_secrets_dir }}/{{ app.key }}-database"
+        dest: "{{ app_secret_dir }}/database"
         content: "{{ lookup('ansible.builtin.password', '/dev/null', length=40, chars=['ascii_letters', 'digits']) }}"
         force: false
         owner: root
@@ -25,7 +26,7 @@
 
     - name: "{{ app.key }} | Lire le mot de passe généré"
       ansible.builtin.slurp:
-        src: "{{ app_generated_secrets_dir }}/{{ app.key }}-database"
+        src: "{{ app_secret_dir }}/database"
       register: app_db_password_file
       no_log: true
       when: not ansible_check_mode

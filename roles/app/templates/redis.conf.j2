@@ -1,0 +1,13 @@
+# Géré par Ansible (rôle app) — Redis de {{ app.key }}. Contient le mot de passe : lisible par root seulement
+# sur le serveur (dossier {{ app_dir }} en 0750), monté en lecture seule dans le conteneur.
+port 6379
+requirepass {{ app_redis_password }}
+
+# Persistance : journal AOF sur le volume {{ app.key }}-redis-data (files d'attente, sessions)
+dir /data
+appendonly yes
+appendfsync everysec
+
+# Mémoire bornée, sans éviction silencieuse : une écriture échoue quand c'est plein
+maxmemory {{ app_redis_maxmemory }}
+maxmemory-policy noeviction

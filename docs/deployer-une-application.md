@@ -50,9 +50,13 @@ Seul le service marqué `public: true` (le frontend, ou la gateway) est exposé 
 6. **Les logs sur la sortie standard** (stdout/stderr), pas dans des fichiers.
 7. **Pas de base de données dans votre déploiement.** Avec `database: true`, le serveur crée une base PostgreSQL 18 et son utilisateur, mot de passe compris. Votre service reçoit `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USER`, `DATABASE_PASSWORD` et `DATABASE_URL`. Les sauvegardes sont à la charge de l'infra (copie hors serveur en cours de mise en place).
 8. **Pas d'identifiants SMTP.** Avec `smtp: true`, votre service reçoit `SMTP_HOST`, `SMTP_PORT` (587) et `SMTP_FROM` (`noreply-<application>@tompr.fr`, modifiable dans `env`). La connexion se fait sans authentification ni TLS : c'est un réseau interne au serveur, et le relais chiffre ensuite vers Brevo. L'expéditeur doit être une adresse `@tompr.fr`, et votre code doit accepter un serveur SMTP sans identifiants (utilisateur et mot de passe vides). Avec Nodemailer : `nodemailer.createTransport({ host: process.env.SMTP_HOST, port: Number(process.env.SMTP_PORT), secure: false })`. Le quota gratuit, environ 300 e-mails par jour, est partagé entre toutes les applications : pas d'envoi en masse.
-9. **Frontend : l'URL publique de la gateway** (`https://stud-api.tompr.fr`) doit être configurable. Avec Vite, les variables `VITE_*` sont figées à la construction de l'image : passez-les en `build-args` dans le workflow (voir ci-dessous).
-10. **Derrière Cloudflare** : HTTP simple sur `PORT`, le HTTPS est assuré par Cloudflare (les requêtes arrivent avec `X-Forwarded-Proto: https`). L'IP du client est dans l'en-tête `CF-Connecting-IP` : ne faites pas confiance au premier `X-Forwarded-For`, que le client peut écrire lui-même. Une réponse doit arriver en moins de 100 s, et un corps de requête est limité à 100 Mo.
-11. **Rester léger** : le serveur a 3,3 Go de RAM pour toutes les applications. Visez moins de 256 Mo par conteneur, et un utilisateur non-root dans l'image.
+9. **Pas de Redis dans votre déploiement.** Avec `redis: true`, le serveur démarre un Redis 8 propre à votre application, mot de passe compris. Votre service reçoit `REDIS_HOST`, `REDIS_PORT` (6379), `REDIS_PASSWORD` et `REDIS_URL` (`redis://default:<mot de passe>@<application>-redis:6379/0`). Avec ioredis : `new Redis({ host: process.env.REDIS_HOST, port: Number(process.env.REDIS_PORT), password: process.env.REDIS_PASSWORD })`, ou `new Redis(process.env.REDIS_URL)`.
+   - Il n'est joignable que par les services de votre application qui ont `redis: true`, et il est inaccessible aux autres applications.
+   - Les données sont gardées entre les redémarrages et les mises à jour (journal AOF), donc il convient aux files de tâches et aux sessions.
+   - 48 Mo au plus, sans éviction : quand c'est plein, une écriture échoue au lieu d'effacer des clés. Ce n'est pas un gros cache : mettez des durées d'expiration (TTL) à vos clés temporaires.
+10. **Frontend : l'URL publique de la gateway** (`https://stud-api.tompr.fr`) doit être configurable. Avec Vite, les variables `VITE_*` sont figées à la construction de l'image : passez-les en `build-args` dans le workflow (voir ci-dessous).
+11. **Derrière Cloudflare** : HTTP simple sur `PORT`, le HTTPS est assuré par Cloudflare (les requêtes arrivent avec `X-Forwarded-Proto: https`). L'IP du client est dans l'en-tête `CF-Connecting-IP` : ne faites pas confiance au premier `X-Forwarded-For`, que le client peut écrire lui-même. Une réponse doit arriver en moins de 100 s, et un corps de requête est limité à 100 Mo.
+12. **Rester léger** : le serveur a 3,3 Go de RAM pour toutes les applications. Visez moins de 256 Mo par conteneur, et un utilisateur non-root dans l'image.
 
 Chaque conteneur reçoit aussi `TZ=Europe/Paris`.
 
@@ -121,7 +125,9 @@ services:
 | `health` | conseillé | route contrôlée après chaque déploiement et chaque mise à jour |
 | `database` | non | `true` : base PostgreSQL et variables `DATABASE_*` |
 | `smtp` | non | `true` : relais d'e-mails et variables `SMTP_*` |
+| `redis` | non | `true` : Redis propre à l'application et variables `REDIS_*` |
 | `env` | non | variables **non secrètes** : ce dépôt est public |
+| `secrets` | non | noms des variables secrètes, valeurs générées sur le serveur (voir [Secrets](#secrets)) |
 | `tag` | non | défaut `latest` ; `sha-<commit>` pour figer une version |
 | `mem_limit` | non | défaut `256m`, au plus `512m` |
 | `command` | non | remplace la commande de l'image, ex. `["bun", "run", "start"]` |
@@ -129,19 +135,48 @@ services:
 
 Ouvrez ensuite la pull request, depuis une branche ou un fork. La CI vérifie en une minute environ :
 - le nom du fichier et les clés ;
-- les variables : aucune qui ressemble à un secret, aucune déjà fournie par le serveur ;
+- les variables : aucune qui ressemble à un secret dans `env`, aucune déjà fournie par le serveur ;
+- les secrets : noms valides, et secrets partagés autorisés pour votre application ;
 - les volumes : jamais un dossier du serveur ;
 - les images : elles doivent exister et être publiques sur ghcr.io.
 
 Chaque erreur s'affiche sur la ligne concernée de la PR. Vous pouvez aussi lancer la vérification en local : `python3 scripts/check_apps.py`.
 
-**Secrets** (`AUTH_SECRET`, `API_KEY`, clé SumUp…) : jamais dans la PR ni dans `env`. Dans la description de la PR, listez seulement le **nom** de chaque variable secrète et le service qui la lit.
-- **Secrets internes** (signature de session, clé partagée entre votre frontend et votre API, secret partagé avec la gateway) : l'infra les génère, vous n'avez rien à envoyer.
-- **Clés de services externes** (SumUp…) : envoyez-les **en privé** à un membre de l'infra (message direct, lien à usage unique), jamais dans GitHub ni dans un canal partagé.
+### Secrets
 
-L'infra range le tout dans son coffre chiffré (Ansible Vault) avant le merge, et le serveur les injecte comme variables d'environnement. Les mots de passe de base sont générés par le serveur : rien à fournir.
+Aucune valeur secrète dans la PR ni dans `env` : ce dépôt est public. Il y a trois cas.
 
-**Besoin en plus** (Redis…) : décrivez-le dans la PR, l'infra s'en occupe.
+**1. Secret interne à votre application** (signature de session, clé partagée entre votre frontend et votre API…) : donnez seulement son **nom** dans `secrets`. Le serveur génère la valeur une fois (48 lettres et chiffres), la garde, et l'injecte comme variable d'environnement. Deux services de la même application qui demandent le même nom reçoivent la même valeur :
+
+```yaml
+services:
+  web:
+    secrets: [API_KEY]            # même valeur que l'API_KEY de l'api
+  api:
+    secrets: [AUTH_SECRET, API_KEY]
+```
+
+**2. Secret partagé avec une autre application** (gateway ↔ services) : `NOM_DE_VOTRE_VARIABLE: <identifiant>`. La valeur est la même partout où l'identifiant est demandé, et seules les applications autorisées peuvent le demander. La CI refuse les autres.
+
+| Identifiant | Rôle | Applications autorisées |
+|---|---|---|
+| `gateway` | en-tête `X-Gateway-Secret` : prouve à un service que la requête vient de la gateway | gateway et toutes les applications |
+| `webhook-<application>` | signature des webhooks envoyés par la gateway à `<application>` | gateway et `<application>` |
+
+```yaml
+  api:
+    secrets:
+      - GATEWAY_SECRET: gateway          # le nom de gauche est celui que lit votre code
+      - WEBHOOK_SECRET: webhook-admin
+```
+
+Côté gateway : `ADMIN_WEBHOOK_SECRET: webhook-admin`, `MONEY_WEBHOOK_SECRET: webhook-money`, etc. Pour un autre secret partagé, demandez à l'infra.
+
+**3. Clé d'un service externe** (SumUp…) : elle ne peut pas être générée. Envoyez-la **en privé** à un membre de l'infra (message direct, lien à usage unique), jamais dans GitHub ni dans un canal partagé, et donnez son nom dans la PR. L'infra la range dans son coffre chiffré (Ansible Vault) avant le merge. Même chose si un secret doit avoir un format précis (clé hexadécimale, base64…) : la valeur du coffre remplace alors la valeur générée.
+
+Les mots de passe de base sont aussi générés par le serveur : rien à fournir.
+
+**Besoin en plus** (autre que la base, Redis et les e-mails, déjà fournis) : décrivez-le dans la PR, l'infra s'en occupe.
 
 ## 3. Après le merge
 
@@ -169,5 +204,5 @@ Ouvrez ensuite `https://stud-<application>.tompr.fr`. Si le déploiement échoue
 |---|---|
 | Dockerfile, image, tests | Serveur, Docker, réseau, HTTPS |
 | Route de santé, migrations au démarrage | Relecture et merge des PR `apps/` |
-| Fichier `apps/<application>.yml` | Secrets externes (vault), sauvegardes |
+| Fichier `apps/<application>.yml`, noms des secrets | Clés externes (vault), sauvegardes |
 | Publication du tag `latest` | Déploiement et mise à jour automatiques, alertes |

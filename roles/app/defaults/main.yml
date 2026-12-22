@@ -19,11 +19,16 @@
 #       health: /health
 #       database: true                   # reçoit DATABASE_HOST/PORT/NAME/USER/PASSWORD/URL (base « admin »)
 #       smtp: true                       # reçoit SMTP_HOST/PORT/FROM (relais commun, rôle smtp)
+#       redis: true                      # reçoit REDIS_HOST/PORT/PASSWORD/URL (Redis propre à l'application)
 #       mem_limit: 384m                  # facultatif, défaut app_mem_limit
+#       secrets:                         # facultatif : générés une fois sur le serveur (tasks/secret_files.yml)
+#         - AUTH_SECRET                  # propre à l'application (même valeur pour tous ses services)
+#         - GATEWAY_SECRET: gateway      # partagé entre applications, autorisé par app_shared_secrets
 #       command: ["bun", "run", "start"] # facultatif
 #       volumes: ["uploads:/app/uploads"] # facultatif : volumes nommés <app>-<nom>, gardés entre versions
 #
-# Secrets (inventory/host_vars/<hôte>/secrets.yml, vault), seulement pour les clés externes :
+# Secrets (inventory/host_vars/<hôte>/secrets.yml, vault), seulement pour les clés externes, ou pour
+# imposer la valeur d'un secret généré (le vault est prioritaire) :
 # app_secrets:
 #   admin:
 #     env:
@@ -38,8 +43,18 @@ app_root: /opt/studrp/apps
 app_files_dir: "{{ playbook_dir }}/../apps"
 # Port réservé au service public (public: true) de chaque application (host_vars)
 app_public_ports: {}
-# Mots de passe de base générés sur le serveur quand le vault n'en fournit pas
+# Secrets générés sur le serveur (root seulement) : <dossier>/<app>/database (mot de passe de la base,
+# sauf s'il est dans le vault) et <dossier>/<app>/<NOM> (clé secrets: des services)
 app_generated_secrets_dir: /etc/studrp/apps
+# Secrets partagés entre applications (secrets: [NOM: <identifiant>]) : <dossier>/<identifiant>
+app_shared_secrets_dir: /etc/studrp/shared
+# identifiant → applications autorisées à le recevoir (host_vars)
+app_shared_secrets: {}
+app_secret_length: 48
+# Redis propre à chaque application qui le demande (redis: true, tasks/redis.yml)
+app_redis_image: redis:8.12.2-alpine
+app_redis_mem_limit: 96m       # marge pour la réécriture du journal AOF
+app_redis_maxmemory: 48mb
 app_timezone: Europe/Paris
 app_mem_limit: 256m
 

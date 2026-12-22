@@ -11,6 +11,7 @@ services:
     port: 8080                          # port d'écoute dans le conteneur (vous le recevez aussi dans PORT)
     public: true                        # https://stud-<application>.tompr.fr
     health: /health                     # répond 200 quand le service est prêt
+    secrets: [API_KEY]                  # même valeur que l'API_KEY de l'api (générée sur le serveur)
   api:                                  # API : joignable seulement par la gateway et vos autres services
     image: ghcr.io/stud-rp/admin-api
     port: 4500
@@ -19,9 +20,16 @@ services:
     smtp: true                          # envoi d'e-mails : variables SMTP_HOST, SMTP_PORT, SMTP_FROM
     env:                                # variables NON secrètes uniquement (ce dépôt est public)
       LOG_LEVEL: info
+    secrets:                            # noms seulement : valeurs générées et gardées sur le serveur
+      - AUTH_SECRET                     # secret propre à l'application
+      - API_KEY
+      - GATEWAY_SECRET: gateway         # partagé avec la gateway (identifiants : guide, section Secrets)
 # Facultatif, par service :
 #   tag: sha-<commit>                   # figer une version (défaut : latest, suivi automatiquement)
 #   mem_limit: 384m                     # défaut 256m, maximum 512m
+#   redis: true                         # Redis propre à l'application : variables REDIS_HOST, REDIS_PORT,
+#                                       # REDIS_PASSWORD, REDIS_URL (48 Mo, données gardées)
 #   command: ["bun", "run", "start"]    # remplacer la commande de l'image
 #   volumes: ["uploads:/app/uploads"]   # fichiers à garder entre les versions (volume nommé)
+# Clé d'un service externe (SumUp…) : jamais ici, envoyée en privé à l'infra (vault).
 # Pour arrêter l'application : ajouter « state: absent » en tête de fichier (base et volumes gardés).
