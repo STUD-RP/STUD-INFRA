@@ -46,10 +46,37 @@
     group: root
     mode: "0750"
 
+# Une application = un fichier apps/<nom>.yml, proposé par l'équipe en pull request et vérifié par la CI
+# (scripts/check_apps.py). Les fichiers commençant par « _ » (modèle) sont ignorés.
+# La variable apps (tests avec -e) s'ajoute aux fichiers.
+- name: Lire les applications déclarées dans apps/
+  ansible.builtin.set_fact:
+    app_declared: >-
+      {{ app_declared | default({})
+         | combine({item | basename | splitext | first: lookup('ansible.builtin.file', item) | from_yaml}) }}
+  loop: "{{ query('ansible.builtin.fileglob', app_files_dir ~ '/*.yml') | reject('search', '/_[^/]*$') | sort }}"
+  loop_control:
+    label: "{{ item | basename }}"
+
 - name: Déployer ou retirer chaque application
   ansible.builtin.include_tasks:
     file: "{{ 'remove.yml' if (app.value.state | default('present')) == 'absent' else 'deploy.yml' }}"
-  loop: "{{ apps | dict2items }}"
+  loop: "{{ app_declared | default({}) | combine(apps) | dict2items }}"
   loop_control:
     loop_var: app
     label: "{{ app.key }}"
+
+- name: Lister les applications présentes sur le serveur
+  ansible.builtin.find:
+    paths: "{{ app_root }}"
+    file_type: directory
+  register: app_present
+
+- name: Signaler les applications qui ne sont plus déclarées
+  ansible.builtin.debug:
+    msg: >-
+      {{ item }} tourne encore mais n'a plus de fichier apps/{{ item }}.yml : pour l'arrêter,
+      remettre le fichier avec « state: absent ».
+  loop: >-
+    {{ app_present.files | map(attribute='path') | map('basename')
+       | difference((app_declared | default({}) | combine(apps)).keys()) | sort }}

@@ -1,0 +1,7 @@
+# Test de déploiement (STUD-RP/Test_deploy) : https://stud-calculator.tompr.fr
+services:
+  web:
+    image: ghcr.io/stud-rp/calculator-web
+    port: 8080
+    public: true
+    health: /health

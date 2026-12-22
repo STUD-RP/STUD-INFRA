@@ -11,10 +11,10 @@ services:
 {%   if svc.command is defined %}
     command: {{ svc.command | to_json }}
 {%   endif %}
-{%   if svc.publish is defined %}
+{%   if svc.public | default(false) %}
     ports:
-      # Local uniquement : exposé sur internet par le tunnel Cloudflare
-      - "127.0.0.1:{{ svc.publish }}:{{ svc.port }}"
+      # Local uniquement (port réservé à l'application) : exposé sur internet par le tunnel Cloudflare
+      - "127.0.0.1:{{ app_public_ports[app.key] }}:{{ svc.port }}"
 {%   endif %}
 {%   if svc.volumes | default([]) | length > 0 %}
     volumes:

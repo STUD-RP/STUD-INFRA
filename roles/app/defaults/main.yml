@@ -1,40 +1,45 @@
 ---
-# Applications des équipes, déclarées dans inventory/host_vars/<hôte>/main.yml.
-# Guide des équipes : docs/deployer-une-application.md
+# Applications des équipes : un fichier apps/<nom>.yml par application (modèle : apps/_modele.yml),
+# ajouté par l'équipe en pull request et vérifié par la CI. Guide : docs/deployer-une-application.md
 #
-# apps:
-#   admin:                                 # minuscules, chiffres, tirets : préfixe des conteneurs (admin-web, admin-api)
-#     state: present                       # absent : arrête l'application et supprime sa config (base et volumes gardés)
-#     services:
-#       web:
-#         image: ghcr.io/stud-rp/admin-web # sans tag
-#         tag: latest                      # tag suivi par la mise à jour auto ; sha-<commit> pour figer une version
-#         port: 4000                       # port d'écoute dans le conteneur (fourni dans PORT)
-#         publish: 49162                   # facultatif : publié sur 127.0.0.1:49162 (route du tunnel Cloudflare)
-#         health: /api/health              # facultatif : contrôlé après chaque déploiement et mise à jour
-#         env:                             # variables non secrètes
-#           VITE_API_URL: https://stud-api.tompr.fr
-#       api:
-#         image: ghcr.io/stud-rp/admin-api
-#         port: 4500
-#         health: /health
-#         database: true                   # reçoit DATABASE_HOST/PORT/NAME/USER/PASSWORD/URL (base « admin »)
-#         smtp: true                       # reçoit SMTP_HOST/PORT/FROM (relais commun, rôle smtp)
-#         mem_limit: 384m                 # facultatif, défaut app_mem_limit
-#         command: ["bun", "run", "start"] # facultatif
-#         volumes: ["uploads:/app/uploads"] # facultatif : volumes nommés <app>-<nom>, gardés entre versions
+# apps/admin.yml :
+#   state: present                       # absent : arrête l'application et supprime sa config (base et volumes gardés)
+#   services:
+#     web:                               # minuscules, chiffres, tirets : conteneur admin-web
+#       image: ghcr.io/stud-rp/admin-web # sans tag
+#       tag: latest                      # tag suivi par la mise à jour auto ; sha-<commit> pour figer une version
+#       port: 8080                       # port d'écoute dans le conteneur (fourni dans PORT)
+#       public: true                     # publié sur 127.0.0.1:<app_public_ports.admin> (route du tunnel Cloudflare)
+#       health: /api/health              # facultatif : contrôlé après chaque déploiement et mise à jour
+#       env:                             # variables non secrètes
+#         VITE_API_URL: https://stud-api.tompr.fr
+#     api:
+#       image: ghcr.io/stud-rp/admin-api
+#       port: 4500
+#       health: /health
+#       database: true                   # reçoit DATABASE_HOST/PORT/NAME/USER/PASSWORD/URL (base « admin »)
+#       smtp: true                       # reçoit SMTP_HOST/PORT/FROM (relais commun, rôle smtp)
+#       mem_limit: 384m                  # facultatif, défaut app_mem_limit
+#       command: ["bun", "run", "start"] # facultatif
+#       volumes: ["uploads:/app/uploads"] # facultatif : volumes nommés <app>-<nom>, gardés entre versions
 #
-# Secrets (inventory/host_vars/<hôte>/secrets.yml, vault) :
+# Secrets (inventory/host_vars/<hôte>/secrets.yml, vault), seulement pour les clés externes :
 # app_secrets:
 #   admin:
-#     database_password: "…"               # obligatoire si un service a database: true
 #     env:
 #       api:
-#         AUTH_SECRET: "…"
+#         SUMUP_API_KEY: "…"
+#     database_password: "…"             # facultatif : sinon généré sur le serveur (app_generated_secrets_dir)
 apps: {}
 app_secrets: {}
 
 app_root: /opt/studrp/apps
+# Dossier des fichiers d'applications ; ceux qui commencent par « _ » sont ignorés
+app_files_dir: "{{ playbook_dir }}/../apps"
+# Port réservé au service public (public: true) de chaque application (host_vars)
+app_public_ports: {}
+# Mots de passe de base générés sur le serveur quand le vault n'en fournit pas
+app_generated_secrets_dir: /etc/studrp/apps
 app_timezone: Europe/Paris
 app_mem_limit: 256m
 

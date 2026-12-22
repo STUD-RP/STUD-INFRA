@@ -1,0 +1,27 @@
+# Modèle : copier ce fichier en apps/<application>.yml (sans le « _ »), puis ouvrir une pull request.
+# <application> est le nom réservé à votre équipe : student, assorms, assoback, money, admin, gateway
+# (table app_public_ports dans inventory/host_vars/vm-erp/main.yml). Les conteneurs s'appellent
+# <application>-<service> : c'est sous ce nom que la gateway joint votre API (ex. http://admin-api:4500).
+#
+# Après le merge, le serveur déploie tout seul en 5 minutes environ. Guide complet :
+# docs/deployer-une-application.md
+services:
+  web:                                  # frontend : seul service publié sur internet
+    image: ghcr.io/stud-rp/admin-web    # image publiée par le workflow commun, sans tag
+    port: 8080                          # port d'écoute dans le conteneur (vous le recevez aussi dans PORT)
+    public: true                        # https://stud-<application>.tompr.fr
+    health: /health                     # répond 200 quand le service est prêt
+  api:                                  # API : joignable seulement par la gateway et vos autres services
+    image: ghcr.io/stud-rp/admin-api
+    port: 4500
+    health: /health
+    database: true                      # base PostgreSQL créée pour vous : variables DATABASE_*
+    smtp: true                          # envoi d'e-mails : variables SMTP_HOST, SMTP_PORT, SMTP_FROM
+    env:                                # variables NON secrètes uniquement (ce dépôt est public)
+      LOG_LEVEL: info
+# Facultatif, par service :
+#   tag: sha-<commit>                   # figer une version (défaut : latest, suivi automatiquement)
+#   mem_limit: 384m                     # défaut 256m, maximum 512m
+#   command: ["bun", "run", "start"]    # remplacer la commande de l'image
+#   volumes: ["uploads:/app/uploads"]   # fichiers à garder entre les versions (volume nommé)
+# Pour arrêter l'application : ajouter « state: absent » en tête de fichier (base et volumes gardés).

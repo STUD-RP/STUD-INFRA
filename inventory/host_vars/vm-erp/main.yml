@@ -17,7 +17,14 @@ firewall_ssh_sources:
 smtp_domain: tompr.fr
 smtp_relayhost: "[smtp-relay.brevo.com]:587"
 
-# Applications des équipes (rôle app, playbook/apps.yml). Format : roles/app/defaults/main.yml.
-# Ports publiés (routes du tunnel Cloudflare) : stud-student 49158, stud-assorms 49159,
-# stud-assoback 49160, stud-money 49161, stud-admin 49162.
-apps: {}
+# Applications des équipes : un fichier apps/<nom>.yml par application (rôle app, playbook/apps.yml).
+# Port réservé au service public (public: true) de chaque application ; les routes du tunnel Cloudflare
+# pointent sur http://localhost:<port>. Le nom du fichier apps/<nom>.yml doit être une de ces clés.
+app_public_ports:
+  student: 49158     # stud-student.tompr.fr
+  assorms: 49159     # stud-assorms.tompr.fr
+  assoback: 49160    # stud-assoback.tompr.fr
+  money: 49161       # stud-money.tompr.fr
+  admin: 49162       # stud-admin.tompr.fr
+  gateway: 49163     # stud-api.tompr.fr (api-gateway, équipe 6)
+  calculator: 49164  # stud-calculator.tompr.fr (test de déploiement, STUD-RP/Test_deploy)

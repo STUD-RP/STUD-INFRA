@@ -12,10 +12,20 @@
       - >-
         app.value.services.values() | selectattr('smtp', 'defined') | selectattr('smtp') | list | length == 0
         or smtp_domain | default('') | length > 0
+      - app.value.services.values() | selectattr('publish', 'defined') | list | length == 0
+      # Volumes nommés uniquement : jamais un dossier du serveur monté dans un conteneur
+      - >-
+        app.value.services.values() | map(attribute='volumes', default=[]) | flatten
+        | reject('match', '^[a-z][a-z0-9-]*:/[^:]*(:ro)?$') | list | length == 0
+      - app.value.services.values() | selectattr('public', 'defined') | selectattr('public') | list | length <= 1
+      - >-
+        app.value.services.values() | selectattr('public', 'defined') | selectattr('public') | list | length == 0
+        or app.key in app_public_ports
     fail_msg: >-
       Définition invalide pour {{ app.key }} : nom en minuscules/chiffres/tirets, au moins un service,
-      chaque service avec image (sans tag) et port ; smtp: true demande le relais SMTP (smtp_domain).
-      Voir roles/app/defaults/main.yml.
+      chaque service avec image (sans tag) et port ; smtp: true demande le relais SMTP (smtp_domain) ;
+      un seul service public: true, et l'application doit avoir un port réservé dans app_public_ports
+      (publish n'existe plus) ; volumes nommés uniquement. Voir roles/app/defaults/main.yml.
     quiet: true
 
 - name: "{{ app.key }} | Calculer les chemins et la base"

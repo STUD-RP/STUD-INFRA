@@ -1,11 +1,49 @@
 ---
 # Base et utilisateur <app> dans le PostgreSQL commun ; personne d'autre ne peut s'y connecter.
+# Mot de passe : app_secrets.<app>.database_password (vault) s'il existe, sinon généré une fois sur le
+# serveur et gardé dans app_generated_secrets_dir (rien à ajouter au vault pour une nouvelle application).
+- name: "{{ app.key }} | Générer le mot de passe de la base (s'il n'est pas dans le vault)"
+  when: app_secret.database_password is not defined
+  block:
+    - name: "{{ app.key }} | Créer {{ app_generated_secrets_dir }}"
+      ansible.builtin.file:
+        path: "{{ app_generated_secrets_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: "{{ app.key }} | Créer le mot de passe (seulement s'il n'existe pas encore)"
+      ansible.builtin.copy:
+        dest: "{{ app_generated_secrets_dir }}/{{ app.key }}-database"
+        content: "{{ lookup('ansible.builtin.password', '/dev/null', length=40, chars=['ascii_letters', 'digits']) }}"
+        force: false
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    - name: "{{ app.key }} | Lire le mot de passe généré"
+      ansible.builtin.slurp:
+        src: "{{ app_generated_secrets_dir }}/{{ app.key }}-database"
+      register: app_db_password_file
+      no_log: true
+      when: not ansible_check_mode
+
+- name: "{{ app.key }} | Choisir le mot de passe de la base"
+  ansible.builtin.set_fact:
+    app_db_password: >-
+      {{ app_secret.database_password if app_secret.database_password is defined
+         else ('check-mode-sans-mot-de-passe' if ansible_check_mode
+               else app_db_password_file.content | b64decode | trim) }}
+  no_log: true
+
 - name: "{{ app.key }} | Vérifier le mot de passe de la base"
   ansible.builtin.assert:
     that:
-      - app_secret.database_password | default('') | length >= 16
-      - "\"'\" not in app_secret.database_password"
-    fail_msg: app_secrets.{{ app.key }}.database_password (16 caractères minimum, sans apostrophe) manque dans le vault
+      - app_db_password | length >= 16
+      - "\"'\" not in app_db_password"
+    fail_msg: le mot de passe de la base de {{ app.key }} doit faire 16 caractères minimum, sans apostrophe
     quiet: true
 
 - name: "{{ app.key }} | Créer l'utilisateur et la base {{ app_db_name }}"
@@ -14,7 +52,7 @@
     cmd: docker exec -i {{ app_postgres_container }} psql -U postgres -v ON_ERROR_STOP=1
     stdin: |
       SELECT 'CREATE ROLE {{ app_db_name }} LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{{ app_db_name }}')\gexec
-      ALTER ROLE {{ app_db_name }} WITH LOGIN PASSWORD '{{ app_secret.database_password }}';
+      ALTER ROLE {{ app_db_name }} WITH LOGIN PASSWORD '{{ app_db_password }}';
       SELECT 'CREATE DATABASE {{ app_db_name }} OWNER {{ app_db_name }}' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '{{ app_db_name }}')\gexec
       REVOKE ALL ON DATABASE {{ app_db_name }} FROM PUBLIC;
       \echo FIN
@@ -30,6 +68,6 @@
       DATABASE_PORT: "5432"
       DATABASE_NAME: "{{ app_db_name }}"
       DATABASE_USER: "{{ app_db_name }}"
-      DATABASE_PASSWORD: "{{ app_secret.database_password }}"
-      DATABASE_URL: "postgresql://{{ app_db_name }}:{{ app_secret.database_password | urlencode }}@{{ app_postgres_container }}:5432/{{ app_db_name }}"
+      DATABASE_PASSWORD: "{{ app_db_password }}"
+      DATABASE_URL: "postgresql://{{ app_db_name }}:{{ app_db_password | urlencode }}@{{ app_postgres_container }}:5432/{{ app_db_name }}"
   no_log: true
