@@ -1,0 +1,5 @@
+# Géré par Ansible (rôle app) — lu par /usr/local/sbin/studrp-update
+# service  image:tag  url_de_santé (« - » : pas de contrôle)
+{% for name, svc in app.value.services.items() %}
+{{ name }} {{ svc.image }}:{{ svc.tag | default('latest') }} {{ ('http://' ~ app.key ~ '-' ~ name ~ ':' ~ svc.port ~ svc.health) if svc.health is defined else '-' }}
+{% endfor %}

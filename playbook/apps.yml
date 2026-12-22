@@ -1,0 +1,11 @@
+---
+# Applications des équipes : PostgreSQL commun, puis chaque application déclarée dans `apps`
+# (inventory/host_vars/<hôte>/main.yml), et la mise à jour automatique toutes les 5 min.
+#   ansible-playbook playbook/apps.yml -e target=vm-erp --check --diff
+#   ansible-playbook playbook/apps.yml -e target=vm-erp
+- name: Applications — PostgreSQL commun et applications des équipes
+  hosts: "{{ target | default('none') }}"
+  become: true
+  roles:
+    - role: postgres
+    - role: app

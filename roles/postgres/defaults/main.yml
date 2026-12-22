@@ -1,0 +1,10 @@
+---
+# Réseau Docker commun : PostgreSQL, gateway et applications s'y joignent par nom de conteneur
+studrp_network: studrp
+
+# PostgreSQL partagé par toutes les applications (une base + un utilisateur par application, rôle app)
+postgres_image: postgres:18-alpine
+postgres_container: studrp-postgres
+postgres_root: /opt/studrp/postgres
+postgres_mem_limit: 512m
+# postgres_superuser_password : dans inventory/host_vars/<hôte>/secrets.yml (vault)

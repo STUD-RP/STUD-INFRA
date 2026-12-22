@@ -1,0 +1,19 @@
+---
+# Retrait d'une application : conteneurs arrêtés et configuration supprimée.
+# La base de données et les volumes sont gardés (suppression manuelle si voulue).
+- name: "{{ app.key }} | Lire la configuration existante"
+  ansible.builtin.stat:
+    path: "{{ app_root }}/{{ app.key }}/compose.yaml"
+  register: app_compose
+
+- name: "{{ app.key }} | Arrêter et supprimer les conteneurs"
+  community.docker.docker_compose_v2:
+    project_src: "{{ app_root }}/{{ app.key }}"
+    state: absent
+    remove_orphans: true
+  when: app_compose.stat.exists
+
+- name: "{{ app.key }} | Supprimer la configuration"
+  ansible.builtin.file:
+    path: "{{ app_root }}/{{ app.key }}"
+    state: absent

@@ -1,0 +1,55 @@
+---
+# Mise à jour automatique : script + timer systemd, communs à toutes les applications
+- name: Déposer le script de mise à jour des applications
+  ansible.builtin.copy:
+    src: studrp-update
+    dest: /usr/local/sbin/studrp-update
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Déposer la configuration du script de mise à jour
+  ansible.builtin.template:
+    src: studrp-update.default.j2
+    dest: /etc/default/studrp-update
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Déposer le service et le timer de mise à jour
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - studrp-update.service
+    - studrp-update.timer
+  notify: Recharger systemd
+
+- name: Appliquer le rechargement de systemd
+  ansible.builtin.meta: flush_handlers
+
+- name: Activer le timer de mise à jour
+  ansible.builtin.systemd_service:
+    name: studrp-update.timer
+    enabled: true
+    state: started
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Créer {{ app_root }}
+  ansible.builtin.file:
+    path: "{{ app_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Déployer ou retirer chaque application
+  ansible.builtin.include_tasks:
+    file: "{{ 'remove.yml' if (app.value.state | default('present')) == 'absent' else 'deploy.yml' }}"
+  loop: "{{ apps | dict2items }}"
+  loop_control:
+    loop_var: app
+    label: "{{ app.key }}"

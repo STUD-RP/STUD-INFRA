@@ -1,0 +1,85 @@
+---
+# Déploiement d'une application (app.key = nom, app.value = définition)
+- name: "{{ app.key }} | Vérifier la définition"
+  ansible.builtin.assert:
+    that:
+      - app.key is match('^[a-z][a-z0-9-]*$')
+      - app.value.services | default({}) | length > 0
+      - app.value.services | dict2items | rejectattr('key', 'match', '^[a-z][a-z0-9-]*$') | list | length == 0
+      - app.value.services.values() | rejectattr('image', 'defined') | list | length == 0
+      - app.value.services.values() | rejectattr('port', 'defined') | list | length == 0
+      - app.value.services.values() | map(attribute='image') | map('split', '/') | map('last') | select('search', ':|@') | list | length == 0
+    fail_msg: >-
+      Définition invalide pour {{ app.key }} : nom en minuscules/chiffres/tirets, au moins un service,
+      chaque service avec image (sans tag) et port. Voir roles/app/defaults/main.yml.
+    quiet: true
+
+- name: "{{ app.key }} | Calculer les chemins et la base"
+  ansible.builtin.set_fact:
+    app_dir: "{{ app_root }}/{{ app.key }}"
+    app_db_name: "{{ app.key | replace('-', '_') }}"
+    app_uses_db: "{{ app.value.services.values() | selectattr('database', 'defined') | selectattr('database') | list | length > 0 }}"
+    app_secret: "{{ app_secrets[app.key] | default({}) }}"
+
+- name: "{{ app.key }} | Préparer la base de données"
+  ansible.builtin.include_tasks: database.yml
+  when: app_uses_db
+
+- name: "{{ app.key }} | Créer le dossier de l'application"
+  ansible.builtin.file:
+    path: "{{ app_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: "{{ app.key }} | Déposer les variables d'environnement de chaque service"
+  ansible.builtin.template:
+    src: service.env.j2
+    dest: "{{ app_dir }}/{{ item.key }}.env"
+    owner: root
+    group: root
+    mode: "0600"
+  loop: "{{ app.value.services | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  vars:
+    service_env: >-
+      {{ {'PORT': item.value.port | string, 'TZ': app_timezone}
+         | combine(item.value.env | default({}))
+         | combine(app_db_env | default({}) if (item.value.database | default(false)) else {})
+         | combine((app_secret.env | default({}))[item.key] | default({})) }}
+  no_log: true
+  register: app_env_files
+
+- name: "{{ app.key }} | Déposer le compose de production"
+  ansible.builtin.template:
+    src: compose.yaml.j2
+    dest: "{{ app_dir }}/compose.yaml"
+    owner: root
+    group: root
+    mode: "0640"
+
+- name: "{{ app.key }} | Déposer la liste des services pour la mise à jour automatique"
+  ansible.builtin.template:
+    src: services.list.j2
+    dest: "{{ app_dir }}/services.list"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: "{{ app.key }} | Démarrer l'application"
+  community.docker.docker_compose_v2:
+    project_src: "{{ app_dir }}"
+    state: present
+    pull: missing
+    remove_orphans: true
+    # Un .env modifié ne change pas le compose : on force alors la recréation
+    recreate: "{{ 'always' if app_env_files is changed else 'auto' }}"
+  # En --check le dossier n'existe pas encore
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: "{{ app.key }} | Contrôler les routes de santé"
+  ansible.builtin.command: /usr/local/sbin/studrp-update check {{ app.key }}
+  changed_when: false
+  when: not ansible_check_mode

@@ -1,0 +1,36 @@
+# Géré par Ansible (rôle postgres) : ne pas modifier à la main.
+name: studrp-postgres
+
+services:
+  postgres:
+    image: {{ postgres_image }}
+    container_name: {{ postgres_container }}
+    restart: unless-stopped
+    env_file: ./.env
+    environment:
+      TZ: Europe/Paris
+    # Pas de port publié : joignable uniquement sur le réseau {{ studrp_network }}
+    volumes:
+      # PostgreSQL 18 : monter /var/lib/postgresql (les données sont dans 18/docker)
+      - data:/var/lib/postgresql
+    mem_limit: {{ postgres_mem_limit }}
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+volumes:
+  data:
+    name: studrp-postgres-data
+
+networks:
+  default:
+    name: {{ studrp_network }}
+    external: true

@@ -1,0 +1,10 @@
+# Géré par Ansible (rôle app)
+[Unit]
+Description=Mise à jour des applications STUD'RP toutes les {{ app_update_every }}
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec={{ app_update_every }}
+
+[Install]
+WantedBy=timers.target

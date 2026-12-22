@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Géré par Ansible (rôle app) : ne pas modifier à la main.
+#
+# Met à jour les applications de $APPS_DIR (une par dossier, avec compose.yaml et services.list) :
+#   1. télécharge le tag suivi de chaque image (latest en général) ;
+#   2. si une image a changé, redémarre l'application ;
+#   3. contrôle les routes de santé ;
+#   4. en cas d'échec, revient à l'image précédente et mémorise la version refusée
+#      (elle ne sera plus retentée tant qu'une nouvelle image n'est pas publiée).
+#
+#   studrp-update               met à jour toutes les applications (lancé par studrp-update.timer)
+#   studrp-update check <app>   contrôle seulement les routes de santé d'une application
+set -uo pipefail
+
+APPS_DIR=/opt/studrp/apps
+NETWORK=studrp
+CHECK_IMAGE=curlimages/curl:latest
+CHECK_TRIES=24
+# shellcheck source=/dev/null
+[ -r /etc/default/studrp-update ] && . /etc/default/studrp-update
+
+# Lignes « service image:tag url_de_santé » de services.list (url « - » : pas de contrôle)
+read_services() { grep -Ev '^[[:space:]]*(#|$)' "$1/services.list"; }
+
+image_id() { docker image inspect --format '{{.Id}}' "$1" 2>/dev/null </dev/null; }
+
+# Renvoie 0 si toutes les routes de santé de l'application répondent (2xx/3xx)
+check_app() {
+  local dir=$1 svc image url try
+  while read -r svc image url; do
+    [ "$url" = "-" ] && continue
+    for ((try = 1; ; try++)); do
+      if docker run --rm --network "$NETWORK" "$CHECK_IMAGE" -fsS -m 5 -o /dev/null "$url" >/dev/null 2>&1 </dev/null; then
+        break
+      fi
+      if [ "$try" -ge "$CHECK_TRIES" ]; then
+        echo "$(basename "$dir")/$svc : $url ne répond pas" >&2
+        return 1
+      fi
+      sleep 5
+    done
+  done < <(read_services "$dir")
+}
+
+update_app() {
+  local dir=$1 app svc image url old new entry
+  local -a changed=()
+  app=$(basename "$dir")
+  local refused="$dir/.images-refusees"
+  touch "$refused"
+
+  while read -r svc image url; do
+    old=$(image_id "$image")
+    if ! docker pull -q "$image" >/dev/null 2>&1 </dev/null; then
+      echo "$app/$svc : téléchargement de $image impossible, version actuelle gardée" >&2
+      continue
+    fi
+    new=$(image_id "$image")
+    [ "$new" = "$old" ] && continue
+    if grep -qxF "$new" "$refused"; then
+      # Version déjà refusée : on remet l'image en service sous son tag
+      [ -n "$old" ] && docker tag "$old" "$image"
+      continue
+    fi
+    [ -n "$old" ] && docker tag "$old" "${image%:*}:precedente"
+    changed+=("$svc $image")
+  done < <(read_services "$dir")
+
+  [ "${#changed[@]}" -eq 0 ] && return 0
+
+  echo "$app : nouvelle version pour ${changed[*]}"
+  if (cd "$dir" && docker compose up -d --remove-orphans </dev/null) && check_app "$dir"; then
+    echo "$app : mise à jour réussie"
+    docker image prune -f >/dev/null 2>&1
+    return 0
+  fi
+
+  echo "$app : échec, retour à la version précédente" >&2
+  for entry in "${changed[@]}"; do
+    read -r svc image <<<"$entry"
+    image_id "$image" >>"$refused"
+    if image_id "${image%:*}:precedente" >/dev/null; then
+      docker tag "${image%:*}:precedente" "$image"
+    fi
+  done
+  if (cd "$dir" && docker compose up -d --remove-orphans </dev/null) && check_app "$dir"; then
+    echo "$app : retour arrière réussi" >&2
+  else
+    echo "$app : retour arrière en échec, intervention nécessaire" >&2
+  fi
+  return 1
+}
+
+if [ "${1:-}" = "check" ]; then
+  if [ -z "${2:-}" ] || [ ! -f "$APPS_DIR/$2/services.list" ]; then
+    echo "Usage : $0 check <application> (application inconnue : ${2:-})" >&2
+    exit 2
+  fi
+  check_app "$APPS_DIR/$2"
+  exit
+fi
+
+# Une seule mise à jour à la fois
+exec 9>/run/lock/studrp-update.lock
+flock -n 9 || { echo "Mise à jour déjà en cours"; exit 0; }
+
+status=0
+for dir in "$APPS_DIR"/*/; do
+  dir=${dir%/}
+  [ -f "$dir/services.list" ] || continue
+  update_app "$dir" || status=1
+done
+exit "$status"

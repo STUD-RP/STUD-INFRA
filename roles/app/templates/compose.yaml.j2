@@ -1,0 +1,47 @@
+# Géré par Ansible (rôle app) : ne pas modifier à la main.
+name: {{ app.key }}
+
+services:
+{% for name, svc in app.value.services.items() %}
+  {{ name }}:
+    image: "{{ svc.image }}:{{ svc.tag | default('latest') }}"
+    container_name: {{ app.key }}-{{ name }}
+    restart: unless-stopped
+    env_file: ./{{ name }}.env
+{%   if svc.command is defined %}
+    command: {{ svc.command | to_json }}
+{%   endif %}
+{%   if svc.publish is defined %}
+    ports:
+      # Local uniquement : exposé sur internet par le tunnel Cloudflare
+      - "127.0.0.1:{{ svc.publish }}:{{ svc.port }}"
+{%   endif %}
+{%   if svc.volumes | default([]) | length > 0 %}
+    volumes:
+{%     for volume in svc.volumes %}
+      - "{{ volume }}"
+{%     endfor %}
+{%   endif %}
+    mem_limit: {{ svc.mem_limit | default(app_mem_limit) }}
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+{% endfor %}
+{% set volume_names = app.value.services.values() | map(attribute='volumes', default=[]) | flatten | map('split', ':') | map('first') | unique | list %}
+{% if volume_names | length > 0 %}
+
+volumes:
+{%   for volume in volume_names %}
+  {{ volume }}:
+    name: {{ app.key }}-{{ volume }}
+{%   endfor %}
+{% endif %}
+
+networks:
+  default:
+    name: {{ studrp_network }}
+    external: true

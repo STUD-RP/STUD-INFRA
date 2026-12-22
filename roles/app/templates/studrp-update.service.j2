@@ -1,0 +1,9 @@
+# Géré par Ansible (rôle app)
+[Unit]
+Description=Mise à jour des applications STUD'RP (tag suivi, contrôle de santé, retour arrière)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/studrp-update

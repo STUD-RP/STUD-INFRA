@@ -1,0 +1,34 @@
+---
+# Base et utilisateur <app> dans le PostgreSQL commun ; personne d'autre ne peut s'y connecter.
+- name: "{{ app.key }} | Vérifier le mot de passe de la base"
+  ansible.builtin.assert:
+    that:
+      - app_secret.database_password | default('') | length >= 16
+      - "\"'\" not in app_secret.database_password"
+    fail_msg: app_secrets.{{ app.key }}.database_password (16 caractères minimum, sans apostrophe) manque dans le vault
+    quiet: true
+
+- name: "{{ app.key }} | Créer l'utilisateur et la base {{ app_db_name }}"
+  ansible.builtin.command:
+    cmd: docker exec -i {{ app_postgres_container }} psql -U postgres -v ON_ERROR_STOP=1 -q
+    stdin: |
+      SELECT 'CREATE ROLE {{ app_db_name }} LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{{ app_db_name }}')\gexec
+      ALTER ROLE {{ app_db_name }} WITH LOGIN PASSWORD '{{ app_secret.database_password }}';
+      SELECT 'CREATE DATABASE {{ app_db_name }} OWNER {{ app_db_name }}' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '{{ app_db_name }}')\gexec
+      REVOKE ALL ON DATABASE {{ app_db_name }} FROM PUBLIC;
+      \echo FIN
+  register: app_db
+  changed_when: "'CREATE' in app_db.stdout"
+  no_log: true
+  when: not ansible_check_mode
+
+- name: "{{ app.key }} | Préparer les variables DATABASE_*"
+  ansible.builtin.set_fact:
+    app_db_env:
+      DATABASE_HOST: "{{ app_postgres_container }}"
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: "{{ app_db_name }}"
+      DATABASE_USER: "{{ app_db_name }}"
+      DATABASE_PASSWORD: "{{ app_secret.database_password }}"
+      DATABASE_URL: "postgresql://{{ app_db_name }}:{{ app_secret.database_password | urlencode }}@{{ app_postgres_container }}:5432/{{ app_db_name }}"
+  no_log: true

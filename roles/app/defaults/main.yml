@@ -1,0 +1,48 @@
+---
+# Applications des équipes, déclarées dans inventory/host_vars/<hôte>/main.yml.
+# Guide des équipes : docs/deployer-une-application.md
+#
+# apps:
+#   admin:                                 # minuscules, chiffres, tirets : préfixe des conteneurs (admin-web, admin-api)
+#     state: present                       # absent : arrête l'application et supprime sa config (base et volumes gardés)
+#     services:
+#       web:
+#         image: ghcr.io/stud-rp/admin-web # sans tag
+#         tag: latest                      # tag suivi par la mise à jour auto ; sha-<commit> pour figer une version
+#         port: 4000                       # port d'écoute dans le conteneur (fourni dans PORT)
+#         publish: 49162                   # facultatif : publié sur 127.0.0.1:49162 (route du tunnel Cloudflare)
+#         health: /api/health              # facultatif : contrôlé après chaque déploiement et mise à jour
+#         env:                             # variables non secrètes
+#           VITE_API_URL: https://stud-api.tompr.fr
+#       api:
+#         image: ghcr.io/stud-rp/admin-api
+#         port: 4500
+#         health: /health
+#         database: true                   # reçoit DATABASE_HOST/PORT/NAME/USER/PASSWORD/URL (base « admin »)
+#         mem_limit: 384m                  # facultatif, défaut app_mem_limit
+#         command: ["bun", "run", "start"] # facultatif
+#         volumes: ["uploads:/app/uploads"] # facultatif : volumes nommés <app>-<nom>, gardés entre versions
+#
+# Secrets (inventory/host_vars/<hôte>/secrets.yml, vault) :
+# app_secrets:
+#   admin:
+#     database_password: "…"               # obligatoire si un service a database: true
+#     env:
+#       api:
+#         AUTH_SECRET: "…"
+apps: {}
+app_secrets: {}
+
+app_root: /opt/studrp/apps
+app_timezone: Europe/Paris
+app_mem_limit: 256m
+
+# Réseau et PostgreSQL communs (rôle postgres)
+studrp_network: studrp
+app_postgres_container: "{{ postgres_container | default('studrp-postgres') }}"
+
+# Mise à jour automatique (studrp-update.timer)
+app_update_every: 5min
+app_check_image: curlimages/curl:8.23.0
+# Essais espacés de 5 s avant de déclarer une route de santé en échec (24 = 2 min)
+app_check_tries: 24

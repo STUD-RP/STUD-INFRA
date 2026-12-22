@@ -1,0 +1,51 @@
+---
+- name: Vérifier que le mot de passe du superutilisateur PostgreSQL est défini
+  ansible.builtin.assert:
+    that: postgres_superuser_password | default('') | length >= 16
+    fail_msg: postgres_superuser_password (16 caractères minimum) manque dans le vault de {{ inventory_hostname }}
+    quiet: true
+
+- name: Lire les réseaux Docker
+  ansible.builtin.command: docker network ls --format "{{ '{{' }}.Name{{ '}}' }}"
+  register: postgres_networks
+  changed_when: false
+  check_mode: false
+
+- name: Créer le réseau Docker commun {{ studrp_network }}
+  ansible.builtin.command: docker network create {{ studrp_network }}
+  when: studrp_network not in postgres_networks.stdout_lines
+
+- name: Créer {{ postgres_root }}
+  ansible.builtin.file:
+    path: "{{ postgres_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Déposer le mot de passe du superutilisateur (lu seulement à la création de la base)
+  ansible.builtin.copy:
+    dest: "{{ postgres_root }}/.env"
+    content: "POSTGRES_PASSWORD='{{ postgres_superuser_password }}'\n"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: Déposer le compose de PostgreSQL
+  ansible.builtin.template:
+    src: compose.yaml.j2
+    dest: "{{ postgres_root }}/compose.yaml"
+    owner: root
+    group: root
+    mode: "0640"
+
+- name: Démarrer PostgreSQL
+  community.docker.docker_compose_v2:
+    project_src: "{{ postgres_root }}"
+    state: present
+    pull: missing
+    wait: true
+    wait_timeout: 120
+  # En --check le dossier n'existe pas encore
+  ignore_errors: "{{ ansible_check_mode }}"
