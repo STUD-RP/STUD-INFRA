@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Géré par Ansible (rôle deploy) : ne pas modifier à la main.
+#
+# Déploiement continu : applique la branche main de STUD-INFRA quand elle change.
+#   1. récupère main (dépôt public, lecture seule) ;
+#   2. si un nouveau commit est arrivé, lance playbook/apps.yml en local (services communs et applications) ;
+#   3. en cas d'échec, le service échoue (alerte e-mail) et ce commit n'est retenté qu'après
+#      RETRY_FAILED_AFTER minutes, ou dès qu'un nouveau commit arrive.
+#
+#   studrp-deploy           lancé par studrp-deploy.timer
+#   studrp-deploy --force   applique tout de suite, même si main n'a pas changé
+set -euo pipefail
+
+REPO=https://github.com/STUD-RP/STUD-INFRA.git
+BRANCH=main
+DIR=/opt/studrp/infra
+TARGET=vm-erp
+VAULT_PASSWORD_FILE=/etc/studrp/vault_pass
+STATE_DIR=/var/lib/studrp-deploy
+RETRY_FAILED_AFTER=60
+# shellcheck source=/dev/null
+[ -r /etc/default/studrp-deploy ] && . /etc/default/studrp-deploy
+
+force=false
+[ "${1:-}" = "--force" ] && force=true
+mkdir -p "$STATE_DIR"
+
+# Jamais en même temps qu'une mise à jour d'images (même verrou que studrp-update)
+exec 9>/run/lock/studrp-update.lock
+if ! flock -w 900 9; then
+  echo "Mise à jour d'images en cours depuis 15 min : déploiement reporté"
+  exit 0
+fi
+
+[ -d "$DIR/.git" ] || git clone --quiet --branch "$BRANCH" "$REPO" "$DIR"
+git -C "$DIR" fetch --quiet origin "$BRANCH"
+new=$(git -C "$DIR" rev-parse FETCH_HEAD)
+applied=$(cat "$STATE_DIR/applied" 2>/dev/null || true)
+failed=$(cat "$STATE_DIR/failed" 2>/dev/null || true)
+
+if ! $force; then
+  [ "$new" = "$applied" ] && exit 0
+  if [ "$new" = "$failed" ] && [ -n "$(find "$STATE_DIR/failed" -mmin -"$RETRY_FAILED_AFTER")" ]; then
+    exit 0
+  fi
+fi
+
+git -C "$DIR" checkout --quiet --force --detach "$new"
+git -C "$DIR" clean --quiet -fdx
+echo "Déploiement de $(git -C "$DIR" log -1 --format='%h « %s » (%an)' "$new")"
+
+cd "$DIR"
+if ANSIBLE_VAULT_PASSWORD_FILE="$VAULT_PASSWORD_FILE" ANSIBLE_NOCOLOR=1 \
+  ansible-playbook playbook/apps.yml -e target="$TARGET" -c local; then
+  echo "$new" >"$STATE_DIR/applied"
+  rm -f "$STATE_DIR/failed"
+  echo "Déploiement réussi : ${new:0:7}"
+else
+  echo "$new" >"$STATE_DIR/failed"
+  echo "Déploiement en échec : ${new:0:7} (nouvel essai dans $RETRY_FAILED_AFTER min, ou au prochain commit)" >&2
+  exit 1
+fi

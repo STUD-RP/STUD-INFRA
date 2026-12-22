@@ -1,0 +1,12 @@
+# Géré par Ansible (rôle deploy) : ne pas modifier à la main.
+[Unit]
+Description=Déploiement STUD'RP : applique la branche main de STUD-INFRA (playbook/apps.yml)
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+OnFailure=studrp-alert@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/studrp-deploy
+TimeoutStartSec=30min

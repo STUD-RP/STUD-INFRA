@@ -1,0 +1,4 @@
+# Géré par Ansible (rôle deploy) : ne pas modifier à la main. Lu par /usr/local/sbin/studrp-alert.
+ALERT_EMAILS="{{ alert_emails | join(' ') }}"
+ALERT_FROM="{{ alert_from }}"
+SMTP_URL="{{ alert_smtp_url }}"

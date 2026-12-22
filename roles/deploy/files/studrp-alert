@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Géré par Ansible (rôle deploy) : ne pas modifier à la main.
+#
+# Envoie par e-mail (relais SMTP local) la fin du journal d'une unité systemd en échec.
+#   studrp-alert <unité>    lancé par OnFailure= de studrp-deploy.service et studrp-update.service
+set -uo pipefail
+
+ALERT_EMAILS=""
+ALERT_FROM=""
+SMTP_URL=smtp://127.0.0.1:1587
+# shellcheck source=/dev/null
+[ -r /etc/default/studrp-alert ] && . /etc/default/studrp-alert
+
+unit=${1:?Usage : studrp-alert <unité>}
+if [ -z "$ALERT_EMAILS" ]; then
+  echo "$unit en échec ; aucune adresse d'alerte configurée (alert_emails) : pas d'e-mail"
+  exit 0
+fi
+
+host=$(hostname)
+read -ra recipients <<<"$ALERT_EMAILS"
+rcpt_args=()
+for rcpt in "${recipients[@]}"; do rcpt_args+=(--mail-rcpt "$rcpt"); done
+subject=$(printf '[STUD-RP %s] échec de %s' "$host" "$unit" | base64 -w0)
+
+{
+  printf 'From: STUD-RP %s <%s>\r\n' "$host" "$ALERT_FROM"
+  printf 'To: %s\r\n' "${ALERT_EMAILS// /, }"
+  printf 'Subject: =?UTF-8?B?%s?=\r\n' "$subject"
+  printf 'Date: %s\r\n' "$(date -R)"
+  printf 'MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n'
+  printf '%s a échoué sur %s.\n\nFin du journal (journalctl -u %s) :\n\n' "$unit" "$host" "$unit"
+  journalctl -u "$unit" -n 80 --no-pager -o short-iso
+} | curl -sS --max-time 30 --url "$SMTP_URL" --mail-from "$ALERT_FROM" "${rcpt_args[@]}" --upload-file -

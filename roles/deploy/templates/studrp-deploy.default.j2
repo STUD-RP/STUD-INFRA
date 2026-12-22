@@ -1,0 +1,7 @@
+# Géré par Ansible (rôle deploy) : ne pas modifier à la main. Lu par /usr/local/sbin/studrp-deploy.
+REPO={{ deploy_repo }}
+BRANCH={{ deploy_branch }}
+DIR={{ deploy_dir }}
+TARGET={{ inventory_hostname }}
+VAULT_PASSWORD_FILE={{ deploy_vault_password_dest }}
+RETRY_FAILED_AFTER={{ deploy_retry_failed_after }}

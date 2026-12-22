@@ -1,0 +1,21 @@
+---
+# Déploiement continu : le serveur applique lui-même playbook/apps.yml à chaque nouveau commit sur main
+# (dépôt public, lu sans identifiants). main doit être protégée : pull request et relecture obligatoires.
+deploy_repo: https://github.com/STUD-RP/STUD-INFRA.git
+deploy_branch: main
+deploy_dir: /opt/studrp/infra
+deploy_every: 5min
+deploy_timer_enabled: true
+# Un commit de main en échec n'est retenté qu'après ce délai (minutes), ou dès qu'un nouveau commit arrive
+deploy_retry_failed_after: 60
+
+# Mot de passe vault, lu sur le poste qui lance ce playbook et copié sur le serveur (root seulement) :
+# le serveur déchiffre lui-même les secrets de main
+deploy_vault_password_file: ~/.vault_pass_studrp
+deploy_vault_password_dest: /etc/studrp/vault_pass
+
+# Alertes e-mail par le relais SMTP local quand un déploiement ou une mise à jour d'image échoue
+# (retour arrière). Adresses dans le vault (alert_emails) : ce dépôt est public. Vide : pas d'e-mail.
+alert_emails: []
+alert_from: "noreply-infra@{{ smtp_domain }}"
+alert_smtp_url: "smtp://127.0.0.1:{{ smtp_publish | default(1587) }}"

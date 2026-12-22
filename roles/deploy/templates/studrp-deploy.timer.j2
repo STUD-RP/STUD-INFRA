@@ -1,0 +1,10 @@
+# Géré par Ansible (rôle deploy) : ne pas modifier à la main.
+[Unit]
+Description=Déploiement STUD'RP toutes les {{ deploy_every }}
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec={{ deploy_every }}
+
+[Install]
+WantedBy=timers.target

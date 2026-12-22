@@ -1,0 +1,11 @@
+---
+# Déploiement continu : le serveur applique lui-même playbook/apps.yml à chaque nouveau commit sur main,
+# et envoie une alerte e-mail (alert_emails, vault) si un déploiement ou une mise à jour d'image échoue.
+# À lancer une fois, puis après chaque modification du rôle deploy ou du mot de passe vault :
+#   ansible-playbook playbook/deploy.yml -e target=vm-erp --check --diff
+#   ansible-playbook playbook/deploy.yml -e target=vm-erp
+- name: Déploiement continu
+  hosts: "{{ target | default('none') }}"
+  become: true
+  roles:
+    - role: deploy

@@ -1,0 +1,7 @@
+# Géré par Ansible (rôle deploy) : ne pas modifier à la main.
+[Unit]
+Description=Alerte e-mail : échec de %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/studrp-alert %i

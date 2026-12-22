@@ -1,0 +1,100 @@
+---
+- name: Installer Ansible et git
+  ansible.builtin.apt:
+    name:
+      - ansible
+      - git
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Créer /etc/studrp
+  ansible.builtin.file:
+    path: /etc/studrp
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Déposer le mot de passe vault (le serveur déchiffre lui-même les secrets de main)
+  ansible.builtin.copy:
+    dest: "{{ deploy_vault_password_dest }}"
+    content: "{{ lookup('ansible.builtin.file', deploy_vault_password_file) }}\n"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: Cloner STUD-INFRA (le script de déploiement le met ensuite à jour)
+  ansible.builtin.git:
+    repo: "{{ deploy_repo }}"
+    dest: "{{ deploy_dir }}"
+    version: "{{ deploy_branch }}"
+    update: false
+
+- name: Déposer les scripts de déploiement et d'alerte
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /usr/local/sbin/{{ item }}
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - studrp-deploy
+    - studrp-alert
+
+- name: Déposer la configuration du déploiement
+  ansible.builtin.template:
+    src: studrp-deploy.default.j2
+    dest: /etc/default/studrp-deploy
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Déposer la configuration des alertes (adresses e-mail)
+  ansible.builtin.template:
+    src: studrp-alert.default.j2
+    dest: /etc/default/studrp-alert
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Déposer les unités systemd
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: /etc/systemd/system/{{ item }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - studrp-deploy.service
+    - studrp-deploy.timer
+    - studrp-alert@.service
+  notify: Recharger systemd
+
+- name: Créer le dossier de surcharge de studrp-update.service
+  ansible.builtin.file:
+    path: /etc/systemd/system/studrp-update.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Alerter aussi quand une mise à jour d'image échoue (retour arrière)
+  ansible.builtin.template:
+    src: studrp-update-alert.conf.j2
+    dest: /etc/systemd/system/studrp-update.service.d/alert.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Recharger systemd
+
+- name: Appliquer le rechargement de systemd
+  ansible.builtin.meta: flush_handlers
+
+- name: "{{ 'Activer' if deploy_timer_enabled else 'Arrêter' }} le déploiement automatique"
+  ansible.builtin.systemd_service:
+    name: studrp-deploy.timer
+    enabled: "{{ deploy_timer_enabled }}"
+    state: "{{ 'started' if deploy_timer_enabled else 'stopped' }}"
+  ignore_errors: "{{ ansible_check_mode }}"
