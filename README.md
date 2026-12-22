@@ -97,6 +97,8 @@ Dockerfile               image Ansible
 docker-compose.yml       montage du dépôt, des clés SSH et du mot de passe vault dans le conteneur
 Makefile                 raccourcis : init, start, shell, encrypt, decrypt, edit
 scripts/vault.sh         chiffrement / déchiffrement des secrets.yml
+scripts/check_apps.py    vérification des fichiers apps/*.yml (lancée par la CI sur chaque PR)
+apps/                    une application par fichier (apps/_modele.yml : modèle pour les équipes)
 .githooks/pre-commit     refuse un secrets.yml non chiffré
 known_hosts              clés d'hôte SSH des serveurs (voir ci-dessus)
 inventory/hosts.yml      serveurs gérés
@@ -113,7 +115,36 @@ roles/                   rôles appelés par les playbooks
 | `firewall.yml` | pare-feu nftables : SSH seulement depuis `firewall_ssh_sources`, conteneurs injoignables depuis le réseau |
 | `ssh_hardening.yml` | SSH : clé uniquement (sauf comptes de `ssh_password_users`), pas de root, pas de X11 |
 | `cloudflared.yml` | connecteur du tunnel Cloudflare (jeton dans le vault, routes réglées dans le tableau de bord Cloudflare) |
-| `apps.yml` | services communs (PostgreSQL, relais SMTP vers Brevo), applications des équipes (`apps` dans `host_vars`), mise à jour automatique toutes les 5 min |
+| `apps.yml` | services communs (PostgreSQL, relais SMTP vers Brevo), applications de `apps/*.yml`, mise à jour automatique des images toutes les 5 min. **Appliqué automatiquement par le serveur à chaque commit sur `main`** |
+| `deploy.yml` | déploiement continu (`studrp-deploy`) et alertes e-mail ; à lancer une fois, puis après une modification du rôle `deploy` ou du mot de passe vault |
+
+## Déploiement continu
+
+Le serveur applique lui-même `playbook/apps.yml` à chaque nouveau commit sur `main`. C'est le cas d'un merge
+de PR `apps/<application>.yml`, d'une modification des rôles `postgres`, `smtp` et `app`, ou d'un secret ajouté au vault.
+Il n'est joignable ni depuis GitHub ni depuis internet, c'est donc lui qui interroge GitHub toutes les 5 minutes.
+Le pare-feu, SSH, fail2ban et cloudflared restent appliqués à la main, depuis un poste sur le VPN.
+
+```text
+PR ── CI (check.yml) ── relecture ── merge ──▶ main ──▶ vm-erp : studrp-deploy (toutes les 5 min)
+                                                         └─ ansible-playbook playbook/apps.yml -c local
+```
+
+- **Prérequis** (owner de l'organisation) : protéger `main` dans les réglages du dépôt, avec une PR et une
+  relecture obligatoires et la vérification `check` exigée. Tout ce qui arrive sur `main` est appliqué en root sur le serveur.
+- **Installation** : `ansible-playbook playbook/deploy.yml -e target=vm-erp`. Le playbook installe Ansible sur le
+  serveur, copie le mot de passe vault dans `/etc/studrp/vault_pass` (lisible par root seulement) et
+  clone le dépôt dans `/opt/studrp/infra`.
+- **En cas d'échec** : alerte e-mail aux adresses `alert_emails` du vault. Le commit fautif n'est retenté
+  qu'après une heure, ou dès qu'un commit correctif arrive. Les mises à jour d'images qui échouent
+  (retour arrière) sont aussi alertées.
+
+```bash
+sudo journalctl -u studrp-deploy -e          # derniers déploiements
+sudo studrp-deploy --force                   # appliquer main tout de suite
+sudo systemctl stop studrp-deploy.timer      # suspendre (ex. avant de lancer apps.yml à la main)
+sudo systemctl start studrp-deploy.timer     # reprendre
+```
 
 ## Pare-feu
 
@@ -144,7 +175,7 @@ SSH, et l'arrêt de `nftables.service` vide toutes les règles, y compris celles
 | 0. Socle du dépôt | Ansible en conteneur, vault, hook, inventaire vide | fait |
 | 1. Serveur durci | compte Ansible et clés SSH, durcissement SSH, fuseau horaire, fail2ban | fait |
 | 2. Docker et HTTPS | Docker, Cloudflare Tunnel (HTTPS sans ouvrir de port), pare-feu | fait |
-| 3. Première application en ligne | rôles `postgres` et `app` (compose + secrets + base + route du tunnel) | en cours (PostgreSQL et rôle `app` en service, testés ; aucune application déployée) |
-| 4. CI/CD | workflow commun `docker-publish.yml` (build et push sur GHCR), mise à jour automatique sur le serveur | en cours (mise à jour et retour arrière testés sur le serveur ; workflow à essayer par une équipe) |
+| 3. Première application en ligne | rôles `postgres`, `smtp` et `app` (compose + secrets + base + route du tunnel) | fait (application de test `calculator`) |
+| 4. CI/CD | workflow commun `docker-publish.yml`, mise à jour automatique des images, déclaration par PR vérifiée (`check.yml`), déploiement automatique au merge (`studrp-deploy`) | en cours (images et PR faites ; déploiement au merge écrit) |
 | 5. Sauvegardes | dump des bases, sauvegarde chiffrée hors serveur, test de restauration | à faire |
 | 6. Supervision | métriques, logs, sondes `/health` des applications, alertes | à faire |
