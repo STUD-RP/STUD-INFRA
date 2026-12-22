@@ -63,3 +63,14 @@
     recreate: "{{ 'always' if smtp_env is changed else 'auto' }}"
   # En --check le dossier n'existe pas encore
   ignore_errors: "{{ ansible_check_mode }}"
+  register: smtp_compose
+
+# L'image déclare une dizaine de VOLUME (configuration régénérée à chaque démarrage) : Docker en crée
+# des volumes anonymes, et une recréation du conteneur en laisse une partie orphelins. On les retire.
+# « docker volume prune » ne supprime que les volumes anonymes qu'aucun conteneur n'utilise :
+# jamais les volumes nommés (file d'attente, données PostgreSQL, volumes des applications).
+- name: Supprimer les volumes anonymes laissés par l'ancien conteneur
+  ansible.builtin.command: docker volume prune -f
+  register: smtp_prune
+  changed_when: "'Total reclaimed space: 0B' not in smtp_prune.stdout"
+  when: smtp_compose is changed and not ansible_check_mode
