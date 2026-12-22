@@ -1,0 +1,47 @@
+#!/usr/sbin/nft -f
+# Géré par Ansible (rôle firewall) : ne pas modifier à la main.
+#
+# Pare-feu du serveur, dans sa propre table : les tables de Docker (ip filter, ip nat…) et de
+# fail2ban (inet f2b-table) ne sont pas touchées. Rechargement atomique : la table est supprimée
+# puis recréée dans la même transaction.
+#   nft list table inet studrp     règles et compteurs
+#   journalctl -k -g studrp-pare-feu   connexions refusées (échantillon)
+destroy table inet studrp
+
+table inet studrp {
+	# Réseaux autorisés en SSH (firewall_ssh_sources)
+	set ssh_sources {
+		type ipv4_addr
+		flags interval
+		elements = { {{ firewall_ssh_sources | join(', ') }} }
+	}
+
+	# Connexions vers le serveur lui-même
+	chain input {
+		type filter hook input priority filter; policy drop;
+
+		iif "lo" accept
+		ct state established,related accept
+		ct state invalid drop
+
+		# Ping, et messages ICMPv6 indispensables à IPv6 (découverte des voisins)
+		icmp type echo-request limit rate 10/second accept
+		icmpv6 type { echo-request, nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert } accept
+
+		tcp dport 22 ip saddr @ssh_sources accept
+
+		# Tout le reste est refusé (politique drop) ; échantillon dans le journal du noyau
+		limit rate 6/minute burst 10 packets log prefix "studrp-pare-feu refus: " level info
+		counter
+	}
+
+	# Connexions qui traversent le serveur, c'est-à-dire vers les conteneurs Docker.
+	# Les ports des applications sont publiés sur 127.0.0.1 et exposés sur internet par le tunnel
+	# Cloudflare : rien ne doit arriver du réseau. Couvre aussi un « -p 8080:80 » publié par erreur
+	# sur toutes les interfaces. Les conteneurs gardent l'accès sortant (réponses : established).
+	chain forward {
+		type filter hook forward priority filter - 10; policy accept;
+
+		iifname "{{ firewall_external_interface }}" ct state new counter drop
+	}
+}

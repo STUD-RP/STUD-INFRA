@@ -1,0 +1,10 @@
+---
+# Pare-feu nftables : SSH seulement depuis firewall_ssh_sources, conteneurs injoignables depuis le réseau.
+# Retour arrière automatique si la connexion SSH ne passe plus (voir roles/firewall/tasks/main.yml).
+#   ansible-playbook playbook/firewall.yml -e target=vm-erp --check --diff
+#   ansible-playbook playbook/firewall.yml -e target=vm-erp
+- name: Sécurité — pare-feu
+  hosts: "{{ target | default('none') }}"
+  become: true
+  roles:
+    - role: firewall

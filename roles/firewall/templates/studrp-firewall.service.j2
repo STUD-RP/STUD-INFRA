@@ -1,0 +1,19 @@
+# Géré par Ansible (rôle firewall) : ne pas modifier à la main.
+# Service dédié plutôt que nftables.service : celui d'Ubuntu vide TOUTES les règles à l'arrêt
+# (nft flush ruleset), y compris celles de Docker et de fail2ban.
+[Unit]
+Description=Pare-feu STUD'RP (nftables, table inet studrp)
+DefaultDependencies=no
+Wants=network-pre.target
+Before=network-pre.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/studrp-firewall.nft
+ExecReload=/usr/sbin/nft -f /etc/studrp-firewall.nft
+ExecStop=/usr/sbin/nft destroy table inet studrp
+
+[Install]
+WantedBy=sysinit.target

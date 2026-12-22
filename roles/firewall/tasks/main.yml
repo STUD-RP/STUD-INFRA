@@ -1,0 +1,126 @@
+---
+# Pare-feu nftables (table inet studrp). Contre le verrouillage :
+#   1. on refuse d'appliquer si l'adresse d'où Ansible se connecte ne serait plus autorisée ;
+#   2. avant de charger de nouvelles règles, un retour arrière est programmé (pare-feu coupé au bout
+#      de firewall_rollback_delay secondes) ; il n'est annulé que si une NOUVELLE connexion SSH passe ;
+#   3. le service n'est activé au démarrage qu'après cette confirmation.
+
+- name: Vérifier la configuration
+  ansible.builtin.assert:
+    that:
+      - firewall_ssh_sources | length > 0
+      - firewall_external_interface | length > 0
+    fail_msg: firewall_ssh_sources est vide (personne ne pourrait plus se connecter en SSH) ou l'interface réseau est inconnue.
+    quiet: true
+
+- name: Lire l'adresse d'où Ansible se connecte
+  ansible.builtin.shell: echo "${SSH_CLIENT%% *}"
+  become: false
+  changed_when: false
+  check_mode: false
+  register: firewall_controller
+
+- name: Tester cette adresse contre les réseaux autorisés
+  ansible.builtin.command:
+    argv: "{{ ['python3', '-c', firewall_in_networks, firewall_controller.stdout] + firewall_ssh_sources }}"
+  vars:
+    firewall_in_networks: |
+      import ipaddress, sys
+      ip = ipaddress.ip_address(sys.argv[1])
+      sys.exit(0 if any(ip in ipaddress.ip_network(n, strict=False) for n in sys.argv[2:]) else 1)
+  changed_when: false
+  check_mode: false
+  failed_when: firewall_controller_allowed.rc not in [0, 1]
+  register: firewall_controller_allowed
+
+- name: Arrêter si le pare-feu couperait cette connexion
+  ansible.builtin.assert:
+    that: firewall_controller_allowed.rc == 0
+    fail_msg: >-
+      Ansible se connecte depuis {{ firewall_controller.stdout }}, absent de firewall_ssh_sources
+      ({{ firewall_ssh_sources | join(', ') }}) : le pare-feu couperait l'accès. Rien n'a été modifié.
+    quiet: true
+
+- name: Installer nftables
+  ansible.builtin.apt:
+    name: nftables
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Déposer les règles (vérifiées par nft avant écriture)
+  ansible.builtin.template:
+    src: studrp-firewall.nft.j2
+    dest: /etc/studrp-firewall.nft
+    owner: root
+    group: root
+    mode: "0644"
+    validate: nft -c -f %s
+  register: firewall_rules
+
+- name: Déposer le service du pare-feu
+  ansible.builtin.template:
+    src: studrp-firewall.service.j2
+    dest: /etc/systemd/system/studrp-firewall.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: firewall_unit
+
+- name: Lire l'état du pare-feu
+  ansible.builtin.command: systemctl is-active studrp-firewall.service
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  register: firewall_state
+
+- name: Décider s'il faut charger les règles
+  ansible.builtin.set_fact:
+    firewall_reload: >-
+      {{ not ansible_check_mode and
+         (firewall_rules is changed or firewall_unit is changed or firewall_state.stdout != 'active') }}
+
+- name: Charger les règles avec retour arrière automatique
+  when: firewall_reload | bool
+  block:
+    - name: Recharger systemd
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+
+    - name: Effacer un retour arrière laissé par une exécution précédente
+      ansible.builtin.shell: |
+        systemctl stop studrp-firewall-rollback.timer studrp-firewall-rollback.service 2>/dev/null
+        systemctl reset-failed studrp-firewall-rollback.timer studrp-firewall-rollback.service 2>/dev/null
+        true
+      changed_when: false
+
+    - name: Programmer le retour arrière dans {{ firewall_rollback_delay }} s
+      ansible.builtin.command: >-
+        systemd-run --unit=studrp-firewall-rollback --on-active={{ firewall_rollback_delay }}
+        /usr/bin/systemctl disable --now studrp-firewall.service
+      changed_when: false
+
+    - name: Charger les règles
+      ansible.builtin.systemd_service:
+        name: studrp-firewall.service
+        state: restarted
+
+# Toujours exécutées (reset_connection ne peut pas être conditionnée) : sans effet si rien n'a changé
+- name: Fermer la connexion SSH en cours
+  ansible.builtin.meta: reset_connection
+
+- name: Vérifier qu'une nouvelle connexion SSH passe le pare-feu
+  ansible.builtin.wait_for_connection:
+    timeout: 30
+
+- name: Confirmer les règles (retour arrière annulé)
+  ansible.builtin.command: systemctl stop studrp-firewall-rollback.timer
+  changed_when: false
+  when: firewall_reload | bool
+
+- name: Activer le pare-feu au démarrage
+  ansible.builtin.systemd_service:
+    name: studrp-firewall.service
+    enabled: true
+    state: started
+  ignore_errors: "{{ ansible_check_mode }}"

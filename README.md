@@ -109,10 +109,33 @@ roles/                   rôles appelés par les playbooks
 |---|---|
 | `access.yml` | compte `ansible` et clés SSH de l'équipe |
 | `general.yml` | réglages système de base (fuseau horaire Europe/Paris) |
-| `fail2ban.yml` | fail2ban, prison SSH : ban de 1h après 4 échecs |
+| `fail2ban.yml` | fail2ban, prison SSH : ban de 1h après 8 échecs |
+| `firewall.yml` | pare-feu nftables : SSH seulement depuis `firewall_ssh_sources`, conteneurs injoignables depuis le réseau |
 | `ssh_hardening.yml` | SSH : clé uniquement (sauf comptes de `ssh_password_users`), pas de root, pas de X11 |
 | `cloudflared.yml` | connecteur du tunnel Cloudflare (jeton dans le vault, routes réglées dans le tableau de bord Cloudflare) |
 | `apps.yml` | PostgreSQL commun, applications des équipes (`apps` dans `host_vars`), mise à jour automatique toutes les 5 min |
+
+## Pare-feu
+
+Règles nftables dans une table dédiée, `inet studrp` (fichier `/etc/studrp-firewall.nft`, service
+`studrp-firewall`), à côté des tables de Docker et de fail2ban qui ne sont pas touchées :
+
+- **entrant** : SSH seulement depuis `firewall_ssh_sources` (VPN et réseau local), ping ; tout le reste refusé ;
+- **vers les conteneurs** : aucune connexion depuis le réseau, même pour un port publié sur toutes les
+  interfaces par erreur. Les applications sont publiées sur `127.0.0.1` et exposées par le tunnel Cloudflare,
+  qui sort vers Cloudflare : aucun port à ouvrir ;
+- **sortant** : libre (mises à jour, images, Cloudflare, relais SMTP).
+
+Le playbook refuse de s'appliquer si l'adresse d'où Ansible se connecte ne serait plus autorisée, et coupe
+le pare-feu tout seul au bout de 3 minutes si une nouvelle connexion SSH ne passe pas après le chargement.
+
+```bash
+sudo nft list table inet studrp            # règles et compteurs de refus
+sudo journalctl -k -g studrp-pare-feu      # échantillon des connexions refusées
+```
+
+Ne pas activer `ufw` ni `nftables.service` sur ce serveur : `ufw` ajouterait un second pare-feu sans règle
+SSH, et l'arrêt de `nftables.service` vide toutes les règles, y compris celles de Docker.
 
 ## Feuille de route
 
@@ -120,7 +143,7 @@ roles/                   rôles appelés par les playbooks
 |---|---|---|
 | 0. Socle du dépôt | Ansible en conteneur, vault, hook, inventaire vide | fait |
 | 1. Serveur durci | compte Ansible et clés SSH, durcissement SSH, fuseau horaire, fail2ban | fait |
-| 2. Docker et HTTPS | Docker, Cloudflare Tunnel (HTTPS sans ouvrir de port), pare-feu | en cours (tunnel fait) |
+| 2. Docker et HTTPS | Docker, Cloudflare Tunnel (HTTPS sans ouvrir de port), pare-feu | fait |
 | 3. Première application en ligne | rôles `postgres` et `app` (compose + secrets + base + route du tunnel) | en cours (PostgreSQL et rôle `app` en service, testés ; aucune application déployée) |
 | 4. CI/CD | workflow commun `docker-publish.yml` (build et push sur GHCR), mise à jour automatique sur le serveur | en cours (mise à jour et retour arrière testés sur le serveur ; workflow à essayer par une équipe) |
 | 5. Sauvegardes | dump des bases, sauvegarde chiffrée hors serveur, test de restauration | à faire |

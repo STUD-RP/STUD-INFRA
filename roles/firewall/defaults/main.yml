@@ -1,0 +1,10 @@
+---
+# Réseaux autorisés à se connecter en SSH (obligatoire, à définir dans host_vars) : VPN, réseau local…
+firewall_ssh_sources: []
+
+# Interface côté réseau : aucune connexion entrante vers les conteneurs n'est acceptée depuis celle-ci
+firewall_external_interface: "{{ ansible_facts['default_ipv4']['interface'] }}"
+
+# Si la nouvelle connexion SSH échoue après le chargement des règles, le pare-feu est coupé
+# automatiquement au bout de ce délai (secondes)
+firewall_rollback_delay: 180

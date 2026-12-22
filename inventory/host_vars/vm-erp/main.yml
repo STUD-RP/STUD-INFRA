@@ -8,6 +8,11 @@ personal_ssh_keys:
 # Comptes qui gardent la connexion SSH par mot de passe (exception) ; tous les autres : clé uniquement.
 ssh_password_users: []
 
+# Pare-feu (rôle firewall, playbook/firewall.yml) : réseaux autorisés à se connecter en SSH.
+firewall_ssh_sources:
+  - 10.81.0.0/16    # VPN SSL de Tom (adresses dynamiques 10.81.0.x et 10.81.128.x)
+  - 192.168.3.0/24  # réseau local de la VM
+
 # Applications des équipes (rôle app, playbook/apps.yml). Format : roles/app/defaults/main.yml.
 # Ports publiés (routes du tunnel Cloudflare) : stud-student 49158, stud-assorms 49159,
 # stud-assoback 49160, stud-money 49161, stud-admin 49162.
