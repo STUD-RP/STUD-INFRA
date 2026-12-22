@@ -21,6 +21,6 @@ services:
       GATEWAY_URL: http://gateway-api:8080
     secrets:
       - ENCRYPTION_KEY
-      - ADMIN_SERVICE_SECRET
+      - ADMIN_SERVICE_SECRET: keycloak-admin
       - GATEWAY_SECRET: gateway
       - ADMIN_WEBHOOK_SECRET: webhook-admin
