@@ -8,6 +8,14 @@ services:
     container_name: {{ app.key }}-{{ name }}
     restart: unless-stopped
     env_file: ./{{ name }}.env
+{%   if svc.redis | default(false) %}
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - default
+      - redis
+{%   endif %}
 {%   if svc.command is defined %}
     command: {{ svc.command | to_json }}
 {%   endif %}
@@ -31,17 +39,55 @@ services:
         max-size: 10m
         max-file: "3"
 {% endfor %}
+{% if app_uses_redis %}
+  redis:
+    image: "{{ app_redis_image }}"
+    container_name: {{ app.key }}-redis
+    restart: unless-stopped
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    env_file: ./redis.env
+    volumes:
+      - "redis-data:/data"
+      - "./redis.conf:/usr/local/etc/redis/redis.conf:ro"
+    # Seulement sur le réseau interne de l'application : injoignable par les autres applications
+    networks:
+      - redis
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    mem_limit: {{ app_redis_mem_limit }}
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+{% endif %}
 {% set volume_names = app.value.services.values() | map(attribute='volumes', default=[]) | flatten | map('split', ':') | map('first') | unique | list %}
-{% if volume_names | length > 0 %}
+{% if volume_names | length > 0 or app_uses_redis %}
 
 volumes:
 {%   for volume in volume_names %}
   {{ volume }}:
     name: {{ app.key }}-{{ volume }}
 {%   endfor %}
+{%   if app_uses_redis %}
+  redis-data:
+    name: {{ app.key }}-redis-data
+{%   endif %}
 {% endif %}
 
 networks:
   default:
     name: {{ studrp_network }}
     external: true
+{% if app_uses_redis %}
+  redis:
+    # Réseau propre à l'application, sans accès extérieur : Redis et ses services qui ont redis: true
+    name: {{ app.key }}-interne
+    internal: true
+{% endif %}

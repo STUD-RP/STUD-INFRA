@@ -13,6 +13,11 @@
         app.value.services.values() | selectattr('smtp', 'defined') | selectattr('smtp') | list | length == 0
         or smtp_domain | default('') | length > 0
       - app.value.services.values() | selectattr('publish', 'defined') | list | length == 0
+      # « redis » est le conteneur Redis de l'application (redis: true), « redis-data » son volume
+      - "'redis' not in app.value.services"
+      - >-
+        app.value.services.values() | map(attribute='volumes', default=[]) | flatten
+        | select('match', '^redis-data:') | list | length == 0
       # Volumes nommés uniquement : jamais un dossier du serveur monté dans un conteneur
       - >-
         app.value.services.values() | map(attribute='volumes', default=[]) | flatten
@@ -25,7 +30,7 @@
       Définition invalide pour {{ app.key }} : nom en minuscules/chiffres/tirets, au moins un service,
       chaque service avec image (sans tag) et port ; smtp: true demande le relais SMTP (smtp_domain) ;
       un seul service public: true, et l'application doit avoir un port réservé dans app_public_ports
-      (publish n'existe plus) ; volumes nommés uniquement. Voir roles/app/defaults/main.yml.
+      (publish n'existe plus) ; volumes nommés uniquement ; « redis » et « redis-data » sont réservés. Voir roles/app/defaults/main.yml.
     quiet: true
 
 - name: "{{ app.key }} | Calculer les chemins et la base"
@@ -34,10 +39,20 @@
     app_db_name: "{{ app.key | replace('-', '_') }}"
     app_uses_db: "{{ app.value.services.values() | selectattr('database', 'defined') | selectattr('database') | list | length > 0 }}"
     app_secret: "{{ app_secrets[app.key] | default({}) }}"
+    app_secret_dir: "{{ app_generated_secrets_dir }}/{{ app.key }}"
+    app_uses_redis: "{{ app.value.services.values() | selectattr('redis', 'defined') | selectattr('redis') | list | length > 0 }}"
 
 - name: "{{ app.key }} | Préparer la base de données"
   ansible.builtin.include_tasks: database.yml
   when: app_uses_db
+
+- name: "{{ app.key }} | Préparer Redis"
+  ansible.builtin.include_tasks: redis.yml
+  when: app_uses_redis
+
+# Toujours inclus : remet à zéro les secrets de l'application précédente
+- name: "{{ app.key }} | Générer les secrets internes"
+  ansible.builtin.include_tasks: secret_files.yml
 
 - name: "{{ app.key }} | Créer le dossier de l'application"
   ansible.builtin.file:
@@ -63,9 +78,44 @@
          | combine(app_smtp_env if (item.value.smtp | default(false)) else {})
          | combine(item.value.env | default({}))
          | combine(app_db_env | default({}) if (item.value.database | default(false)) else {})
+         | combine(app_redis_env | default({}) if (item.value.redis | default(false)) else {})
+         | combine(dict(app_secret_refs | selectattr('service', 'eq', item.key) | map(attribute='name')
+                        | zip(app_secret_refs | selectattr('service', 'eq', item.key) | map(attribute='file')
+                              | map('extract', app_secret_values))))
          | combine((app_secret.env | default({}))[item.key] | default({})) }}
   no_log: true
   register: app_env_files
+
+- name: "{{ app.key }} | Déposer la configuration de Redis"
+  ansible.builtin.template:
+    src: redis.conf.j2
+    dest: "{{ app_dir }}/redis.conf"
+    owner: root
+    group: root
+    # Lisible par l'utilisateur redis du conteneur ; le dossier (0750) la protège sur le serveur
+    mode: "0644"
+  no_log: true
+  register: app_redis_conf
+  when: app_uses_redis
+
+- name: "{{ app.key }} | Déposer l'accès du contrôle de santé de Redis"
+  ansible.builtin.copy:
+    # REDISCLI_AUTH : redis-cli s'authentifie sans mot de passe dans les arguments d'un processus
+    content: "REDISCLI_AUTH='{{ app_redis_password }}'\n"
+    dest: "{{ app_dir }}/redis.env"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  register: app_redis_env_file
+  when: app_uses_redis
+
+- name: "{{ app.key }} | Retirer la configuration de Redis (plus utilisé ; le volume est gardé)"
+  ansible.builtin.file:
+    path: "{{ app_dir }}/{{ item }}"
+    state: absent
+  loop: [redis.conf, redis.env]
+  when: not app_uses_redis
 
 - name: "{{ app.key }} | Déposer le compose de production"
   ansible.builtin.template:
@@ -89,8 +139,10 @@
     state: present
     pull: missing
     remove_orphans: true
-    # Un .env modifié ne change pas le compose : on force alors la recréation
-    recreate: "{{ 'always' if app_env_files is changed else 'auto' }}"
+    # Un .env ou un redis.conf modifié ne change pas le compose : on force alors la recréation
+    recreate: >-
+      {{ 'always' if app_env_files is changed or app_redis_conf is changed or app_redis_env_file is changed
+         else 'auto' }}
   # En --check le dossier n'existe pas encore
   ignore_errors: "{{ ansible_check_mode }}"
 

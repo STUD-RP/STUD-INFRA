@@ -30,9 +30,16 @@ VOLUME = re.compile(r"^([a-z][a-z0-9-]*):(/[^:]*)(:ro)?$")
 IMAGE_PREFIX = "ghcr.io/stud-rp/"
 RESERVED_APPS = {"studrp", "postgres", "smtp"}
 APP_KEYS = {"state", "services"}
-SERVICE_KEYS = {"image", "tag", "port", "public", "health", "env", "database", "smtp", "mem_limit", "command", "volumes"}
+SERVICE_KEYS = {"image", "tag", "port", "public", "health", "env", "secrets", "database", "smtp", "redis", "mem_limit",
+                "command", "volumes"}
+# Noms pris par le Redis de l'application (redis: true) : conteneur <app>-redis, volume <app>-redis-data
+RESERVED_SERVICES = {"redis"}
+RESERVED_VOLUMES = {"redis-data"}
 # Variables fournies par le serveur : une équipe ne peut pas les redéfinir (SMTP_FROM reste modifiable)
-PROVIDED_ENV = re.compile(r"^(PORT|TZ|DATABASE_[A-Z_]+|SMTP_HOST|SMTP_PORT)$")
+PROVIDED_ENV = re.compile(r"^(PORT|TZ|DATABASE_[A-Z_]+|SMTP_HOST|SMTP_PORT|REDIS_(HOST|PORT|PASSWORD|URL))$")
+# Secrets générés sur le serveur (clé secrets:) : noms en majuscules, jamais une variable fournie
+SECRET_NAME = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+PROVIDED_SECRET = re.compile(r"^(PORT|TZ|DATABASE_[A-Z_]+|SMTP_[A-Z_]+|REDIS_(HOST|PORT|PASSWORD|URL))$")
 SECRET_LIKE = re.compile(r"(PASSWORD|PASSWD|SECRET|TOKEN|PRIVATE|API_?KEY|_KEY$)", re.I)
 MAX_MEM_MB = 512
 
@@ -73,10 +80,48 @@ def ghcr_image_public(image, tag):
         return f"impossible de vérifier {image}:{tag} sur ghcr.io ({e})"
 
 
-def check_service(path, app, name, svc, public_ports, offline):
+def check_secrets(path, app, where, svc, env, shared_secrets):
+    secrets = svc.get("secrets", [])
+    if not isinstance(secrets, list):
+        error(path, f"{where} : secrets est une liste (ex. [AUTH_SECRET, API_KEY], ou GATEWAY_SECRET: gateway)")
+        return
+    seen = set()
+    for entry in secrets:
+        if isinstance(entry, str):
+            name, shared = entry, None
+        elif isinstance(entry, dict) and len(entry) == 1:
+            ((name, shared),) = entry.items()
+        else:
+            error(path, f"{where} : entrée de secrets invalide ({entry!r}) : NOM, ou NOM: <identifiant partagé>")
+            continue
+        name = str(name)
+        if not SECRET_NAME.match(name):
+            error(path, f"{where} : secret « {name} » : nom de variable en majuscules, chiffres et _")
+        elif PROVIDED_SECRET.match(name):
+            error(path, f"{where} : {name} est fourni par le serveur, ne le demandez pas dans secrets")
+        elif name in env:
+            error(path, f"{where} : {name} est à la fois dans env et dans secrets")
+        elif name in seen:
+            error(path, f"{where} : {name} apparaît deux fois dans secrets")
+        seen.add(name)
+        if shared is None:
+            continue
+        allowed = shared_secrets.get(shared) if isinstance(shared, str) else None
+        if allowed is None:
+            error(path, f"{where} : secret partagé « {shared} » inconnu. Identifiants : "
+                        f"{', '.join(sorted(shared_secrets)) or 'aucun'} (app_shared_secrets, demandez à l'infra)")
+        elif app not in allowed:
+            error(path, f"{where} : « {app} » n'a pas accès au secret partagé « {shared} » "
+                        f"(réservé à {', '.join(allowed)})")
+
+
+def check_service(path, app, name, svc, public_ports, shared_secrets, offline):
     where = f"service {name}"
     if not NAME.match(str(name)):
         error(path, f"{where} : nom en minuscules, chiffres et tirets (ex. web, api)")
+    elif name in RESERVED_SERVICES:
+        error(path, f"{where} : nom réservé au Redis de l'application ; pour un Redis, mettez redis: true "
+                    "sur le service qui l'utilise")
     if not isinstance(svc, dict):
         error(path, f"{where} : doit contenir image, port…")
         return 0
@@ -101,7 +146,7 @@ def check_service(path, app, name, svc, public_ports, offline):
     if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
         error(path, f"{where} : port obligatoire, nombre entre 1 et 65535 (port d'écoute dans le conteneur)")
 
-    for flag in ("public", "database", "smtp"):
+    for flag in ("public", "database", "smtp", "redis"):
         if flag in svc and not isinstance(svc[flag], bool):
             error(path, f"{where} : {flag} vaut true ou false")
     is_public = svc.get("public") is True
@@ -123,12 +168,15 @@ def check_service(path, app, name, svc, public_ports, offline):
         elif PROVIDED_ENV.match(str(key)):
             error(path, f"{where} : {key} est fourni par le serveur, ne le définissez pas")
         elif SECRET_LIKE.search(str(key)):
-            error(path, f"{where} : {key} ressemble à un secret. Ce dépôt est public : envoyez la valeur "
-                        "en privé à l'infra (elle ira dans le vault), et retirez-la du fichier")
+            error(path, f"{where} : {key} ressemble à un secret, et ce dépôt est public. Retirez-le de env : "
+                        f"secret interne → « secrets: [{key}] » (valeur générée sur le serveur) ; clé externe "
+                        "(SumUp…) → valeur envoyée en privé à l'infra (vault)")
         if isinstance(value, (dict, list)) or value is None:
             error(path, f"{where} : {key} doit avoir une valeur simple (texte ou nombre)")
         elif "'" in str(value) or "\n" in str(value):
             error(path, f"{where} : la valeur de {key} ne doit contenir ni apostrophe ni retour à la ligne")
+
+    check_secrets(path, app, where, svc, env, shared_secrets)
 
     mem = svc.get("mem_limit")
     if mem is not None:
@@ -146,13 +194,16 @@ def check_service(path, app, name, svc, public_ports, offline):
         error(path, f"{where} : volumes est une liste (ex. [\"uploads:/app/uploads\"])")
         volumes = []
     for volume in volumes:
-        if not VOLUME.match(str(volume)):
+        m = VOLUME.match(str(volume))
+        if m and m.group(1) in RESERVED_VOLUMES:
+            error(path, f"{where} : volume « {m.group(1)} » réservé (données du Redis de l'application)")
+        elif not m:
             error(path, f"{where} : volume « {volume} » invalide : <nom>:/chemin/dans/le/conteneur "
                         "(volume nommé uniquement, jamais un dossier du serveur)")
     return 1 if is_public else 0
 
 
-def check_app(path, public_ports, offline):
+def check_app(path, public_ports, shared_secrets, offline):
     app = path.stem
     if not NAME.match(app) or app in RESERVED_APPS:
         error(path, f"nom de fichier invalide : apps/<nom>.yml, nom en minuscules/chiffres/tirets, pas {sorted(RESERVED_APPS)}")
@@ -175,7 +226,7 @@ def check_app(path, public_ports, offline):
     if not isinstance(services, dict) or not services:
         error(path, "services : au moins un service (ex. web, api)")
         return
-    public = sum(check_service(path, app, name, svc, public_ports, offline) for name, svc in services.items())
+    public = sum(check_service(path, app, name, svc, public_ports, shared_secrets, offline) for name, svc in services.items())
     if public > 1:
         error(path, "un seul service peut être public: true (le frontend)")
 
@@ -186,6 +237,12 @@ def main():
     public_ports = host_vars.get("app_public_ports") or {}
     if "apps" in host_vars:
         error(HOST_VARS, "les applications se déclarent dans apps/<nom>.yml, pas dans « apps: » ici")
+    shared_secrets = host_vars.get("app_shared_secrets") or {}
+    for sid, apps in shared_secrets.items():
+        if not NAME.match(str(sid)) or not isinstance(apps, list) or not all(isinstance(a, str) for a in apps):
+            error(HOST_VARS, f"app_shared_secrets : « {sid} » doit être un identifiant en minuscules, avec une liste d'applications")
+            shared_secrets = {}
+            break
     ports = list(public_ports.values())
     if len(ports) != len(set(ports)):
         error(HOST_VARS, "app_public_ports : un même port est réservé à deux applications")
@@ -194,7 +251,7 @@ def main():
     for extra in sorted(APPS_DIR.glob("*.yaml")):
         error(extra, "extension .yml attendue (le fichier .yaml serait ignoré)")
     for path in files:
-        check_app(path, public_ports, offline)
+        check_app(path, public_ports, shared_secrets, offline)
 
     in_ci = os.environ.get("GITHUB_ACTIONS") == "true"
     for path, message in errors:

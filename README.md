@@ -71,6 +71,14 @@ make encrypt host=<hostname>   # un seul serveur (idem pour decrypt)
 make edit host=<hostname>      # édite un secrets.yml sans le laisser en clair sur le disque
 ```
 
+Les secrets internes des applications (clé `secrets:` de `apps/<application>.yml`) et les mots de passe de
+base et de Redis ne passent pas par le vault : le serveur les génère une fois et les garde, lisibles par root seulement,
+dans `/etc/studrp/apps/<application>/` et `/etc/studrp/shared/` (secrets partagés, autorisés par
+`app_shared_secrets` dans `host_vars`). Le vault ne sert qu'aux clés externes, ou à imposer une valeur.
+Pour changer un secret généré, supprimez son fichier sur le serveur puis lancez `sudo studrp-deploy --force`.
+Ces fichiers n'existent que sur le serveur : ils devront faire partie des sauvegardes, comme les volumes
+`<application>-redis-data` (données Redis des applications qui ont `redis: true`).
+
 Garde-fous :
 
 - le hook `.githooks/pre-commit` (installé par `make init`) refuse un commit qui contient un `secrets.yml`
@@ -115,7 +123,7 @@ roles/                   rôles appelés par les playbooks
 | `firewall.yml` | pare-feu nftables : SSH seulement depuis `firewall_ssh_sources`, conteneurs injoignables depuis le réseau |
 | `ssh_hardening.yml` | SSH : clé uniquement (sauf comptes de `ssh_password_users`), pas de root, pas de X11 |
 | `cloudflared.yml` | connecteur du tunnel Cloudflare (jeton dans le vault, routes réglées dans le tableau de bord Cloudflare) |
-| `apps.yml` | services communs (PostgreSQL, relais SMTP vers Brevo), applications de `apps/*.yml`, mise à jour automatique des images toutes les 5 min. **Appliqué automatiquement par le serveur à chaque commit sur `main`** |
+| `apps.yml` | services communs (PostgreSQL, relais SMTP vers Brevo), applications de `apps/*.yml` (avec leur Redis si `redis: true`), mise à jour automatique des images toutes les 5 min. **Appliqué automatiquement par le serveur à chaque commit sur `main`** |
 | `deploy.yml` | déploiement continu (`studrp-deploy`) et alertes e-mail ; à lancer une fois, puis après une modification du rôle `deploy` ou du mot de passe vault |
 
 ## Déploiement continu

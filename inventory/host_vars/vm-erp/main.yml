@@ -27,4 +27,15 @@ app_public_ports:
   money: 49161       # stud-money.tompr.fr
   admin: 49162       # stud-admin.tompr.fr
   gateway: 49163     # stud-api.tompr.fr (api-gateway, équipe 6)
-  calculator: 49164  # stud-calculator.tompr.fr (test de déploiement, STUD-RP/Test_deploy)
+  calculator: 49164  # test.tompr.fr (test de déploiement, STUD-RP/Test_deploy)
+
+# Secrets partagés entre applications, générés une fois sur le serveur (rôle app, tasks/secret_files.yml).
+# Une application les demande par « secrets: [NOM_DE_SA_VARIABLE: <identifiant>] » dans apps/<nom>.yml ;
+# seules les applications listées ici peuvent recevoir un identifiant. Contrats : STUD-RP/api-gateway.
+app_shared_secrets:
+  gateway: [gateway, student, assorms, assoback, money, admin]  # en-tête X-Gateway-Secret (gateway → services)
+  webhook-student: [gateway, student]    # signature des webhooks (STUD_WEBHOOK_SECRET côté gateway)
+  webhook-assoback: [gateway, assoback]  # BACK_WEBHOOK_SECRET
+  webhook-assorms: [gateway, assorms]    # RMS_WEBHOOK_SECRET
+  webhook-admin: [gateway, admin]        # ADMIN_WEBHOOK_SECRET
+  webhook-money: [gateway, money]        # MONEY_WEBHOOK_SECRET
