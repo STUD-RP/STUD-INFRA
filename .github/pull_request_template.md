@@ -7,4 +7,6 @@
 - [ ] Aucun secret dans le fichier (ce dépôt est public) ; secrets externes envoyés en privé à l'équipe infra
 - [ ] Route de santé et migrations au démarrage en place
 
+Variables secrètes (noms seulement, jamais les valeurs) :
+
 Besoins en plus (Redis, autre) :

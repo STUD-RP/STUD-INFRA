@@ -42,18 +42,21 @@ Seul le service marqué `public: true` (le frontend, ou la gateway) est exposé 
 
 ## Ce que votre dépôt doit fournir
 
-1. **Une image Docker par composant déployé** (frontend, API), publiée sur `ghcr.io/stud-rp/<application>-<composant>`, par exemple `ghcr.io/stud-rp/admin-web` et `ghcr.io/stud-rp/admin-api`. L'image doit être **publique**. C'est le cas par défaut quand elle est publiée par le workflow commun depuis un dépôt public, et la CI le vérifie.
+1. **Une image Docker par composant déployé** (frontend, API), publiée sous `ghcr.io/stud-rp/`, de préférence `ghcr.io/stud-rp/<application>-<composant>` (ex. `admin-web`, `admin-api`). L'image doit être **publique**. C'est le cas par défaut quand elle est publiée depuis un dépôt public de l'organisation, et la CI le vérifie.
 2. **Aucun secret dans le dépôt ni dans l'image.** Toute la configuration passe par des variables d'environnement lues au démarrage.
 3. **Écouter sur `0.0.0.0`**, sur le port donné par la variable `PORT`.
 4. **Une route de santé** qui répond `200` quand le service est prêt. Pour une API, c'est `GET /health` → `{"status": "UP"}`, comme le demandent les contrats.
 5. **Les migrations de base lancées automatiquement au démarrage** du conteneur, et rejouables sans effet de bord. Personne ne les lancera à la main sur le serveur.
 6. **Les logs sur la sortie standard** (stdout/stderr), pas dans des fichiers.
-7. **Pas de base de données dans votre déploiement.** Avec `database: true`, le serveur crée une base PostgreSQL 18 et son utilisateur, mot de passe compris. Votre service reçoit `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USER`, `DATABASE_PASSWORD` et `DATABASE_URL`. Les sauvegardes sont gérées par l'infra.
-8. **Pas d'identifiants SMTP.** Avec `smtp: true`, votre service reçoit `SMTP_HOST`, `SMTP_PORT` (587) et `SMTP_FROM` (`noreply-<application>@tompr.fr`, modifiable dans `env`). La connexion se fait sans authentification ni TLS : c'est un réseau interne au serveur, et le relais chiffre ensuite vers Brevo. L'expéditeur doit être une adresse `@tompr.fr`. Avec Nodemailer : `nodemailer.createTransport({ host: process.env.SMTP_HOST, port: Number(process.env.SMTP_PORT), secure: false })`. Le quota gratuit, environ 300 e-mails par jour, est partagé entre toutes les applications : pas d'envoi en masse.
+7. **Pas de base de données dans votre déploiement.** Avec `database: true`, le serveur crée une base PostgreSQL 18 et son utilisateur, mot de passe compris. Votre service reçoit `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USER`, `DATABASE_PASSWORD` et `DATABASE_URL`. Les sauvegardes sont à la charge de l'infra (copie hors serveur en cours de mise en place).
+8. **Pas d'identifiants SMTP.** Avec `smtp: true`, votre service reçoit `SMTP_HOST`, `SMTP_PORT` (587) et `SMTP_FROM` (`noreply-<application>@tompr.fr`, modifiable dans `env`). La connexion se fait sans authentification ni TLS : c'est un réseau interne au serveur, et le relais chiffre ensuite vers Brevo. L'expéditeur doit être une adresse `@tompr.fr`, et votre code doit accepter un serveur SMTP sans identifiants (utilisateur et mot de passe vides). Avec Nodemailer : `nodemailer.createTransport({ host: process.env.SMTP_HOST, port: Number(process.env.SMTP_PORT), secure: false })`. Le quota gratuit, environ 300 e-mails par jour, est partagé entre toutes les applications : pas d'envoi en masse.
 9. **Frontend : l'URL publique de la gateway** (`https://stud-api.tompr.fr`) doit être configurable. Avec Vite, les variables `VITE_*` sont figées à la construction de l'image : passez-les en `build-args` dans le workflow (voir ci-dessous).
-10. **Rester léger** : le serveur a 3,3 Go de RAM pour toutes les applications. Visez moins de 256 Mo par conteneur, et un utilisateur non-root dans l'image.
+10. **Derrière Cloudflare** : HTTP simple sur `PORT`, le HTTPS est assuré par Cloudflare (les requêtes arrivent avec `X-Forwarded-Proto: https`). L'IP du client est dans l'en-tête `CF-Connecting-IP` : ne faites pas confiance au premier `X-Forwarded-For`, que le client peut écrire lui-même. Une réponse doit arriver en moins de 100 s, et un corps de requête est limité à 100 Mo.
+11. **Rester léger** : le serveur a 3,3 Go de RAM pour toutes les applications. Visez moins de 256 Mo par conteneur, et un utilisateur non-root dans l'image.
 
 Chaque conteneur reçoit aussi `TZ=Europe/Paris`.
+
+**Vos variables ont d'autres noms** (`EMAIL_HOST`, `API_INTERNAL_URL`…) ? Donnez leurs valeurs dans `env`, par exemple `EMAIL_HOST: studrp-smtp`, `EMAIL_PORT: "587"`, `API_INTERNAL_URL: http://admin-api:4500`. Les valeurs sont recopiées telles quelles : `${SMTP_HOST}` n'est pas remplacé. Un autre service de votre application se joint par `http://<application>-<service>:<port>`.
 
 ## 1. Publier l'image : le workflow commun
 
@@ -93,6 +96,8 @@ jobs:
       dockerfile: apps/api/Dockerfile
 ```
 
+**Vous avez déjà votre propre pipeline de publication ?** Gardez-le, à deux conditions : l'image est sous `ghcr.io/stud-rp/` et publique, et le tag suivi par le serveur (`latest` par défaut, ou celui de `tag:`) est déplacé à chaque version à mettre en ligne. La première publication doit avoir eu lieu avant la PR : la CI refuse une image qui n'existe pas encore.
+
 Vous gardez vos propres workflows de tests. Pour publier `latest` seulement sur un tag de version plutôt qu'à chaque merge sur `main`, changez le déclencheur. Exemple complet et minimal : [STUD-RP/Test_deploy](https://github.com/STUD-RP/Test_deploy).
 
 ## 2. Déclarer l'application : une pull request dans STUD-INFRA
@@ -130,7 +135,11 @@ Ouvrez ensuite la pull request, depuis une branche ou un fork. La CI vérifie en
 
 Chaque erreur s'affiche sur la ligne concernée de la PR. Vous pouvez aussi lancer la vérification en local : `python3 scripts/check_apps.py`.
 
-**Secrets externes** : seulement si vous en avez, par exemple une clé SumUp. Envoyez-les **en privé** à l'équipe infra, jamais dans la PR. L'infra les range dans son coffre chiffré (Ansible Vault) avant le merge. Les mots de passe de base sont générés par le serveur : rien à fournir.
+**Secrets** (`AUTH_SECRET`, `API_KEY`, clé SumUp…) : jamais dans la PR ni dans `env`. Dans la description de la PR, listez seulement le **nom** de chaque variable secrète et le service qui la lit.
+- **Secrets internes** (signature de session, clé partagée entre votre frontend et votre API, secret partagé avec la gateway) : l'infra les génère, vous n'avez rien à envoyer.
+- **Clés de services externes** (SumUp…) : envoyez-les **en privé** à un membre de l'infra (message direct, lien à usage unique), jamais dans GitHub ni dans un canal partagé.
+
+L'infra range le tout dans son coffre chiffré (Ansible Vault) avant le merge, et le serveur les injecte comme variables d'environnement. Les mots de passe de base sont générés par le serveur : rien à fournir.
 
 **Besoin en plus** (Redis…) : décrivez-le dans la PR, l'infra s'en occupe.
 
