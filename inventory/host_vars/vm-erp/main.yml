@@ -39,3 +39,9 @@ app_shared_secrets:
   webhook-assorms: [gateway, assorms]    # RMS_WEBHOOK_SECRET
   webhook-admin: [gateway, admin]        # ADMIN_WEBHOOK_SECRET
   webhook-money: [gateway, money]        # MONEY_WEBHOOK_SECRET
+  # Secrets des clients Keycloak <service>-service (clientId de subscriptions.yaml), partagés avec Keycloak
+  keycloak-student: [keycloak, student]    # client stud-service
+  keycloak-assoback: [keycloak, assoback]  # client back-service
+  keycloak-assorms: [keycloak, assorms]    # client rms-service
+  keycloak-admin: [keycloak, admin]        # client admin-service
+  keycloak-money: [keycloak, money]        # client money-service

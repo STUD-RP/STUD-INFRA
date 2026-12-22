@@ -162,6 +162,7 @@ services:
 |---|---|---|
 | `gateway` | en-tête `X-Gateway-Secret` : prouve à un service que la requête vient de la gateway | gateway et toutes les applications |
 | `webhook-<application>` | signature des webhooks envoyés par la gateway à `<application>` | gateway et `<application>` |
+| `keycloak-<application>` | secret du client Keycloak `<service>-service` de l'application (jeton de service) | Keycloak et `<application>` |
 
 ```yaml
   api:
