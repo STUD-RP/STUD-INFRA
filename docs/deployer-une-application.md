@@ -44,6 +44,8 @@ Seuls les frontends et la gateway sont publics. Les API des services ne sont joi
 7. **Les logs sur la sortie standard** (stdout/stderr), pas dans des fichiers.
 8. **Pas de base de données dans votre déploiement.** L'infra fournit PostgreSQL 18, avec une base et un utilisateur par application. Votre API reçoit `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USER`, `DATABASE_PASSWORD` et `DATABASE_URL`. Les sauvegardes sont gérées par l'infra.
     Chaque conteneur reçoit aussi `PORT` et `TZ=Europe/Paris`. Un service annexe sans état (Redis…) peut tourner à côté de votre application : indiquez-le dans l'issue.
+
+    **Envoi d'e-mails** : n'embarquez pas d'identifiants SMTP. L'infra fournit un relais commun. Sur demande (dans l'issue), votre service reçoit `SMTP_HOST`, `SMTP_PORT` (587) et `SMTP_FROM` (`noreply-<application>@tompr.fr`, modifiable). Connexion **sans authentification et sans TLS** : c'est un réseau interne au serveur, le relais chiffre ensuite vers Brevo. L'expéditeur doit être une adresse `@tompr.fr`. Avec Nodemailer : `nodemailer.createTransport({ host: process.env.SMTP_HOST, port: Number(process.env.SMTP_PORT), secure: false })`. Le quota gratuit, environ 300 e-mails par jour, est partagé entre toutes les applications : pas d'envoi en masse.
 9. **Frontend : l'URL publique de la gateway** (`https://stud-api.tompr.fr`) doit être configurable. Avec Vite, les variables `VITE_*` sont figées à la construction de l'image : passez-les en `build-args` dans le workflow (voir plus bas).
 10. **Rester léger** : le serveur a 3,3 Go de RAM pour toutes les applications. Visez moins de 256 Mo par conteneur, et un utilisateur non-root dans l'image.
 

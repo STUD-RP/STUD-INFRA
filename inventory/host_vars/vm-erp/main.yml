@@ -13,6 +13,10 @@ firewall_ssh_sources:
   - 10.81.0.0/16    # VPN SSL de Tom (adresses dynamiques 10.81.0.x et 10.81.128.x)
   - 192.168.3.0/24  # réseau local de la VM
 
+# Relais SMTP commun (rôle smtp, playbook/apps.yml) ; identifiants Brevo dans le vault.
+smtp_domain: tompr.fr
+smtp_relayhost: "[smtp-relay.brevo.com]:587"
+
 # Applications des équipes (rôle app, playbook/apps.yml). Format : roles/app/defaults/main.yml.
 # Ports publiés (routes du tunnel Cloudflare) : stud-student 49158, stud-assorms 49159,
 # stud-assoback 49160, stud-money 49161, stud-admin 49162.

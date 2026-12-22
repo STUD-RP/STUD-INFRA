@@ -1,0 +1,65 @@
+---
+- name: Vérifier la configuration du relais SMTP
+  ansible.builtin.assert:
+    that:
+      - smtp_domain | length > 0
+      - smtp_relayhost | length > 0
+      - smtp_relay_username | default('') | length > 0
+      - smtp_relay_password | default('') | length > 0
+      - >-
+        (smtp_relay_username ~ smtp_relay_password) is not search("['\n\r]")
+    fail_msg: >-
+      smtp_domain et smtp_relayhost (host_vars) ou smtp_relay_username / smtp_relay_password
+      (vault, sans apostrophe ni retour à la ligne) manquent pour {{ inventory_hostname }}.
+    quiet: true
+
+- name: Lire les réseaux Docker
+  ansible.builtin.command: docker network ls --format "{{ '{{' }}.Name{{ '}}' }}"
+  register: smtp_networks
+  changed_when: false
+  check_mode: false
+
+- name: Créer le réseau Docker commun {{ studrp_network }}
+  ansible.builtin.command: docker network create {{ studrp_network }}
+  when: studrp_network not in smtp_networks.stdout_lines
+
+- name: Créer {{ smtp_root }}
+  ansible.builtin.file:
+    path: "{{ smtp_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Déposer les identifiants du fournisseur
+  ansible.builtin.copy:
+    dest: "{{ smtp_root }}/.env"
+    content: |
+      # Géré par Ansible (rôle smtp). Contient des secrets.
+      RELAYHOST_USERNAME='{{ smtp_relay_username }}'
+      RELAYHOST_PASSWORD='{{ smtp_relay_password }}'
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  register: smtp_env
+
+- name: Déposer le compose du relais SMTP
+  ansible.builtin.template:
+    src: compose.yaml.j2
+    dest: "{{ smtp_root }}/compose.yaml"
+    owner: root
+    group: root
+    mode: "0640"
+
+- name: Démarrer le relais SMTP
+  community.docker.docker_compose_v2:
+    project_src: "{{ smtp_root }}"
+    state: present
+    pull: missing
+    wait: true
+    wait_timeout: 120
+    # Un .env modifié ne change pas le compose : on force alors la recréation
+    recreate: "{{ 'always' if smtp_env is changed else 'auto' }}"
+  # En --check le dossier n'existe pas encore
+  ignore_errors: "{{ ansible_check_mode }}"

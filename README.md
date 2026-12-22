@@ -113,7 +113,7 @@ roles/                   rôles appelés par les playbooks
 | `firewall.yml` | pare-feu nftables : SSH seulement depuis `firewall_ssh_sources`, conteneurs injoignables depuis le réseau |
 | `ssh_hardening.yml` | SSH : clé uniquement (sauf comptes de `ssh_password_users`), pas de root, pas de X11 |
 | `cloudflared.yml` | connecteur du tunnel Cloudflare (jeton dans le vault, routes réglées dans le tableau de bord Cloudflare) |
-| `apps.yml` | PostgreSQL commun, applications des équipes (`apps` dans `host_vars`), mise à jour automatique toutes les 5 min |
+| `apps.yml` | services communs (PostgreSQL, relais SMTP vers Brevo), applications des équipes (`apps` dans `host_vars`), mise à jour automatique toutes les 5 min |
 
 ## Pare-feu
 

@@ -9,9 +9,13 @@
       - app.value.services.values() | rejectattr('image', 'defined') | list | length == 0
       - app.value.services.values() | rejectattr('port', 'defined') | list | length == 0
       - app.value.services.values() | map(attribute='image') | map('split', '/') | map('last') | select('search', ':|@') | list | length == 0
+      - >-
+        app.value.services.values() | selectattr('smtp', 'defined') | selectattr('smtp') | list | length == 0
+        or smtp_domain | default('') | length > 0
     fail_msg: >-
       Définition invalide pour {{ app.key }} : nom en minuscules/chiffres/tirets, au moins un service,
-      chaque service avec image (sans tag) et port. Voir roles/app/defaults/main.yml.
+      chaque service avec image (sans tag) et port ; smtp: true demande le relais SMTP (smtp_domain).
+      Voir roles/app/defaults/main.yml.
     quiet: true
 
 - name: "{{ app.key }} | Calculer les chemins et la base"
@@ -46,6 +50,7 @@
   vars:
     service_env: >-
       {{ {'PORT': item.value.port | string, 'TZ': app_timezone}
+         | combine(app_smtp_env if (item.value.smtp | default(false)) else {})
          | combine(item.value.env | default({}))
          | combine(app_db_env | default({}) if (item.value.database | default(false)) else {})
          | combine((app_secret.env | default({}))[item.key] | default({})) }}

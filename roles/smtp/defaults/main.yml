@@ -1,0 +1,19 @@
+---
+# Relais SMTP sortant commun : Postfix qui transmet au fournisseur d'envoi (Brevo) en TLS obligatoire.
+# Les applications l'utilisent sur le réseau studrp (studrp-smtp:587, sans authentification) ;
+# seuls les expéditeurs @smtp_domain sont acceptés.
+#
+# Identifiants du fournisseur dans le vault (secrets.yml) : smtp_relay_username, smtp_relay_password
+smtp_image: boky/postfix:5.2.1-debian
+smtp_container: studrp-smtp
+smtp_root: /opt/studrp/smtp
+smtp_mem_limit: 128m
+studrp_network: studrp
+
+# À définir dans host_vars : domaine des expéditeurs autorisés et fournisseur, ex. "[smtp-relay.brevo.com]:587"
+smtp_domain: ""
+smtp_relayhost: ""
+smtp_hostname: "mail.{{ smtp_domain }}"
+
+# Aussi publié sur le serveur (127.0.0.1 seulement) pour les outils de l'hôte ; vide : pas publié
+smtp_publish: 1587

@@ -1,0 +1,42 @@
+# Géré par Ansible (rôle smtp) : ne pas modifier à la main.
+name: studrp-smtp
+
+services:
+  smtp:
+    image: {{ smtp_image }}
+    container_name: {{ smtp_container }}
+    restart: unless-stopped
+    # Identifiants du fournisseur (RELAYHOST_USERNAME, RELAYHOST_PASSWORD)
+    env_file: ./.env
+    environment:
+      TZ: Europe/Paris
+      ALLOWED_SENDER_DOMAINS: "{{ smtp_domain }}"
+      POSTFIX_myhostname: "{{ smtp_hostname }}"
+      RELAYHOST: "{{ smtp_relayhost }}"
+      # Vers le fournisseur : TLS obligatoire
+      POSTFIX_smtp_tls_security_level: encrypt
+      # Côté applications (réseau Docker interne) : pas de STARTTLS. Le certificat serait
+      # auto-signé et les bibliothèques d'envoi (Nodemailer…) le refuseraient.
+      POSTFIX_smtpd_tls_security_level: none
+{% if smtp_publish %}
+    ports:
+      - "127.0.0.1:{{ smtp_publish }}:587"
+{% endif %}
+    volumes:
+      # File d'attente : les messages pas encore remis survivent à une recréation du conteneur
+      - queue:/var/spool/postfix
+    mem_limit: {{ smtp_mem_limit }}
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  queue:
+    name: studrp-smtp-queue
+
+networks:
+  default:
+    name: {{ studrp_network }}
+    external: true
