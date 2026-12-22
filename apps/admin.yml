@@ -19,3 +19,8 @@ services:
       KEYCLOAK_URL: https://stud-api.tompr.fr/auth
       KEYCLOAK_INTERNAL_URL: http://keycloak:8080/auth
       GATEWAY_URL: http://gateway-api:8080
+    secrets:
+      - ENCRYPTION_KEY
+      - ADMIN_SERVICE_SECRET
+      - GATEWAY_SECRET: gateway
+      - ADMIN_WEBHOOK_SECRET: webhook-admin
