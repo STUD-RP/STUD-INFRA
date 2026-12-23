@@ -59,3 +59,6 @@ keycloak_web_urls:
   BACK_WEB_URL: https://stud-assoback.tompr.fr
   RMS_WEB_URL: https://stud-assorms.tompr.fr
   ADMIN_WEB_URL: https://stud-admin.tompr.fr
+# Relais /auth provisoire sur stud-api.tompr.fr (rôle auth_relay), en attendant la gateway de l'équipe 6.
+# Passer à false dans la PR qui ajoute apps/gateway.yml (même port ; la CI le vérifie).
+auth_relay_enabled: true

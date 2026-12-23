@@ -1,0 +1,37 @@
+# Géré par Ansible (rôle auth_relay) : ne pas modifier à la main.
+name: studrp-auth-relay
+
+services:
+  relay:
+    image: {{ auth_relay_image }}
+    container_name: {{ auth_relay_container }}
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Paris
+    # Port de la gateway : route du tunnel Cloudflare stud-api.tompr.fr
+    ports:
+      - "127.0.0.1:{{ auth_relay_port }}:8080"
+    volumes:
+      - ./default.conf:/etc/nginx/conf.d/default.conf:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: {{ auth_relay_mem_limit }}
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8081/sante"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+networks:
+  default:
+    name: {{ studrp_network }}
+    external: true

@@ -1,7 +1,7 @@
 ---
 # Keycloak commun (dépôt STUD-RP/keycloak-auth) : realm studrp, comptes des utilisateurs, jetons des services.
 # Sur le réseau studrp sous le nom « keycloak » (http://keycloak:8080/auth), comme le prévoient les contrats ;
-# la gateway le publie sous <keycloak_hostname>. Aucun port public. Console : tunnel SSH (README).
+# la gateway le publie sous <keycloak_hostname> (en attendant : rôle auth_relay). Aucun port public. Console : tunnel SSH (README).
 #
 # Image publiée par l'équipe keycloak-auth, realm inclus (/opt/keycloak/data/import). Vide : Keycloak n'est
 # pas déployé. Toujours une version figée (sha-<commit>) : la changer met Keycloak à jour, avec migration

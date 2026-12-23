@@ -37,7 +37,7 @@ Le nom du fichier est imposé : il donne l'adresse publique et le nom des conten
 | ASSO BACK | `apps/assoback.yml` | https://stud-assoback.tompr.fr |
 | STUD'RP MONEY | `apps/money.yml` | https://stud-money.tompr.fr |
 | STUD'RP ADMIN | `apps/admin.yml` | https://stud-admin.tompr.fr |
-| Gateway (équipe 6) | `apps/gateway.yml` | https://stud-api.tompr.fr |
+| Gateway (équipe 6) | `apps/gateway.yml` | https://stud-api.tompr.fr (pour l'instant : relais `/auth` provisoire de l'infra) |
 
 Seul le service marqué `public: true` (le frontend, ou la gateway) est exposé sur internet. Les API ne sont joignables que par la gateway, sur le réseau interne du serveur, sous le nom `<application>-<service>` (ex. `http://admin-api:4500`). C'est ce que prévoient les contrats de [api-gateway](https://github.com/STUD-RP/api-gateway) (`https://api.<domaine>/api/<service>`).
 

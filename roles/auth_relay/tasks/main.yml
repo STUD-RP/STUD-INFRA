@@ -1,0 +1,66 @@
+---
+- name: Déployer le relais /auth
+  when: auth_relay_enabled | bool
+  block:
+    - name: Vérifier le port du relais
+      ansible.builtin.assert:
+        that: auth_relay_port | int > 0
+        fail_msg: app_public_ports.gateway (port de stud-api.tompr.fr) manque dans host_vars
+        quiet: true
+
+    - name: Créer {{ auth_relay_root }}
+      ansible.builtin.file:
+        path: "{{ auth_relay_root }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0750"
+
+    - name: Déposer la configuration nginx
+      ansible.builtin.template:
+        src: nginx.conf.j2
+        dest: "{{ auth_relay_root }}/default.conf"
+        owner: root
+        group: root
+        # Lue par nginx (uid 101) dans le conteneur
+        mode: "0644"
+      register: auth_relay_conf
+
+    - name: Déposer le compose du relais
+      ansible.builtin.template:
+        src: compose.yaml.j2
+        dest: "{{ auth_relay_root }}/compose.yaml"
+        owner: root
+        group: root
+        mode: "0640"
+
+    - name: Démarrer le relais
+      community.docker.docker_compose_v2:
+        project_src: "{{ auth_relay_root }}"
+        state: present
+        pull: missing
+        wait: true
+        wait_timeout: 60
+        # Une configuration modifiée ne change pas le compose : on force alors la recréation
+        recreate: "{{ 'always' if auth_relay_conf is changed else 'auto' }}"
+      # En --check le dossier n'existe pas encore
+      ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Retirer le relais /auth (désactivé)
+  when: not (auth_relay_enabled | bool)
+  block:
+    - name: Chercher un relais déjà installé
+      ansible.builtin.stat:
+        path: "{{ auth_relay_root }}/compose.yaml"
+      register: auth_relay_installed
+
+    - name: Arrêter le relais
+      community.docker.docker_compose_v2:
+        project_src: "{{ auth_relay_root }}"
+        state: absent
+      when: auth_relay_installed.stat.exists
+
+    - name: Supprimer {{ auth_relay_root }}
+      ansible.builtin.file:
+        path: "{{ auth_relay_root }}"
+        state: absent
