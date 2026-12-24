@@ -1,0 +1,72 @@
+# Géré par Ansible (rôle auth_relay) : ne pas modifier à la main.
+# Relais /auth provisoire (en attendant la gateway) : règles de keycloak-auth/docs/integration/gateway.md.
+
+# Adresse du visiteur : en-tête CF-Connecting-IP posé par Cloudflare. Seuls le tunnel (par 127.0.0.1) et les
+# conteneurs du réseau interne joignent ce relais.
+set_real_ip_from 127.0.0.1;
+set_real_ip_from 10.0.0.0/8;
+set_real_ip_from 172.16.0.0/12;
+set_real_ip_from 192.168.0.0/16;
+real_ip_header CF-Connecting-IP;
+
+limit_req_zone $binary_remote_addr zone=connexion:1m rate={{ auth_relay_login_rate }};
+limit_req_status 429;
+
+# Cookies et en-têtes de Keycloak volumineux
+large_client_header_buffers 4 16k;
+proxy_buffer_size 16k;
+proxy_buffers 8 16k;
+proxy_busy_buffers_size 32k;
+
+server_tokens off;
+
+server {
+    listen 8080;
+
+    # DNS de Docker, résolu à chaque requête : l'adresse de Keycloak change quand son conteneur est recréé
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $keycloak {{ auth_relay_keycloak }};
+
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    # Valeurs du relais seulement : celles envoyées par le visiteur sont écrasées
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Port 443;
+    proxy_set_header X-Forwarded-Prefix "";
+    proxy_set_header Forwarded "";
+    proxy_set_header Connection "";
+    # Pas de cache des réponses de /auth (nginx n'en garde aucune : pas de proxy_cache)
+
+    # Console et API d'administration, realm master : jamais publics (console : tunnel SSH, README).
+    # Insensible à la casse, et « ; » compris (paramètres de chemin acceptés par Keycloak) ; entre guillemets à cause du « ; ».
+    location ~* "^/auth/(admin|realms/master)([/;]|$)" {
+        return 404;
+    }
+
+    # Routes de connexion (login-actions, token) : 10 requêtes par minute et par IP, variantes comprises
+    location ~* "^/auth/realms/[^/]+/(login-actions|protocol/openid-connect/token)([/;]|$)" {
+        limit_req zone=connexion burst={{ auth_relay_login_burst }} nodelay;
+        proxy_pass $keycloak;
+    }
+
+    location /auth/ {
+        proxy_pass $keycloak;
+    }
+
+    # Le reste appartient à la gateway, pas encore déployée
+    location / {
+        default_type application/problem+json;
+        return 503 '{"type":"about:blank","title":"Gateway pas encore déployée","status":503}';
+    }
+}
+
+# Contrôle de santé du conteneur, non publié
+server {
+    listen 127.0.0.1:8081;
+    access_log off;
+    location = /sante {
+        return 200 "ok\n";
+    }
+}

@@ -252,6 +252,9 @@ def main():
         error(extra, "extension .yml attendue (le fichier .yaml serait ignoré)")
     for path in files:
         check_app(path, public_ports, shared_secrets, offline)
+    if host_vars.get("auth_relay_enabled") and any(p.stem == "gateway" for p in files):
+        error(HOST_VARS, "auth_relay_enabled : le relais /auth provisoire occupe le port de la gateway ; "
+                         "passez-le à false dans la PR qui ajoute apps/gateway.yml")
 
     in_ci = os.environ.get("GITHUB_ACTIONS") == "true"
     for path, message in errors:

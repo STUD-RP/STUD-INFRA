@@ -1,0 +1,124 @@
+---
+- name: Vérifier la configuration de Keycloak
+  ansible.builtin.assert:
+    that:
+      # Version figée (tag ou digest), jamais latest : une nouvelle version migre la base
+      - keycloak_image is match('^\S+(:[A-Za-z0-9_.-]+|@sha256:[0-9a-f]{64})$')
+      - keycloak_image is not search(':latest$')
+      - keycloak_hostname is match('^https://[^/]+/auth$')
+      - keycloak_web_urls.keys() | sort == ['ADMIN_WEB_URL', 'BACK_WEB_URL', 'RMS_WEB_URL', 'STUD_WEB_URL']
+      - keycloak_web_urls.values() | reject('match', '^https://[^/]+$') | list | length == 0
+      - smtp_domain | default('') | length > 0
+      # Chaque secret de client doit être un secret partagé autorisé pour « keycloak »
+      - >-
+        keycloak_client_secrets.values() | difference(app_shared_secrets | default({}) | dict2items
+        | selectattr('value', 'contains', 'keycloak') | map(attribute='key')) | length == 0
+    fail_msg: >-
+      keycloak_image (avec un tag figé, pas latest), keycloak_hostname (https://<hôte>/auth),
+      keycloak_web_urls (STUD/BACK/RMS/ADMIN_WEB_URL en https://<hôte>) et smtp_domain doivent être
+      définis dans host_vars, et chaque identifiant de keycloak_client_secrets autorisé pour « keycloak »
+      dans app_shared_secrets.
+    quiet: true
+
+- name: Créer les dossiers de Keycloak
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ keycloak_root }}", mode: "0750" }
+    - { path: "{{ keycloak_secrets_dir }}", mode: "0700" }
+    - { path: "{{ keycloak_shared_secrets_dir }}", mode: "0700" }
+
+# Variable du conteneur → fichier : mot de passe de la base, admin de démarrage, secrets des clients
+- name: Lister les secrets de Keycloak
+  ansible.builtin.set_fact:
+    keycloak_secret_files: >-
+      {{ {'KC_DB_PASSWORD': keycloak_secrets_dir ~ '/database',
+          'KC_BOOTSTRAP_ADMIN_PASSWORD': keycloak_secrets_dir ~ '/bootstrap-admin'}
+         | combine(dict(keycloak_client_secrets.keys()
+                        | zip(keycloak_client_secrets.values() | map('regex_replace', '^', keycloak_shared_secrets_dir ~ '/')))) }}
+
+# Même génération que le rôle app : un secret déjà créé par une application (ex. keycloak-admin) est réutilisé
+- name: Créer les secrets (seulement s'ils n'existent pas encore)
+  ansible.builtin.copy:
+    dest: "{{ item.value }}"
+    content: "{{ lookup('ansible.builtin.password', '/dev/null', length=keycloak_secret_length, chars=['ascii_letters', 'digits']) }}"
+    force: false
+    owner: root
+    group: root
+    mode: "0600"
+  loop: "{{ keycloak_secret_files | dict2items }}"
+  no_log: true
+
+- name: Lire les secrets
+  ansible.builtin.slurp:
+    src: "{{ item.value }}"
+  loop: "{{ keycloak_secret_files | dict2items }}"
+  register: keycloak_secret_slurp
+  no_log: true
+  when: not ansible_check_mode
+
+- name: Garder les valeurs des secrets
+  ansible.builtin.set_fact:
+    keycloak_secret_values: >-
+      {{ dict(keycloak_secret_files.keys() | zip(keycloak_secret_files.keys() | map('regex_replace', '.*', 'check-mode-sans-secret')))
+         if ansible_check_mode else
+         dict(keycloak_secret_slurp.results | map(attribute='item.key')
+              | zip(keycloak_secret_slurp.results | map(attribute='content') | map('b64decode') | map('trim'))) }}
+  no_log: true
+
+- name: Vérifier les secrets
+  ansible.builtin.assert:
+    that: keycloak_secret_values.values() | reject('match', '^[A-Za-z0-9_-]{16,}$') | list | length == 0
+    fail_msg: un secret de Keycloak fait moins de 16 caractères ou contient autre chose que lettres, chiffres, - et _
+    quiet: true
+  no_log: true
+
+- name: Créer l'utilisateur et la base {{ keycloak_db_name }}
+  ansible.builtin.command:
+    # Sans -q : psql affiche « CREATE ROLE » / « CREATE DATABASE » seulement si \gexec a créé quelque chose
+    cmd: docker exec -i {{ keycloak_postgres_container }} psql -U postgres -v ON_ERROR_STOP=1
+    stdin: |
+      SELECT 'CREATE ROLE {{ keycloak_db_name }} LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{{ keycloak_db_name }}')\gexec
+      ALTER ROLE {{ keycloak_db_name }} WITH LOGIN PASSWORD '{{ keycloak_secret_values.KC_DB_PASSWORD }}';
+      SELECT 'CREATE DATABASE {{ keycloak_db_name }} OWNER {{ keycloak_db_name }}' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '{{ keycloak_db_name }}')\gexec
+      REVOKE ALL ON DATABASE {{ keycloak_db_name }} FROM PUBLIC;
+      \echo FIN
+  register: keycloak_db
+  changed_when: "'CREATE' in keycloak_db.stdout"
+  no_log: true
+  when: not ansible_check_mode
+
+- name: Déposer les secrets de Keycloak
+  ansible.builtin.template:
+    src: keycloak.env.j2
+    dest: "{{ keycloak_root }}/.env"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  register: keycloak_env
+
+- name: Déposer le compose de Keycloak
+  ansible.builtin.template:
+    src: compose.yaml.j2
+    dest: "{{ keycloak_root }}/compose.yaml"
+    owner: root
+    group: root
+    mode: "0640"
+
+- name: Démarrer Keycloak
+  community.docker.docker_compose_v2:
+    project_src: "{{ keycloak_root }}"
+    state: present
+    pull: missing
+    wait: true
+    # Premier démarrage : création des tables et import du realm
+    wait_timeout: 300
+    # Un .env modifié ne change pas le compose : on force alors la recréation
+    recreate: "{{ 'always' if keycloak_env is changed else 'auto' }}"
+  # En --check le dossier n'existe pas encore
+  ignore_errors: "{{ ansible_check_mode }}"

@@ -1,0 +1,75 @@
+# Géré par Ansible (rôle keycloak) : ne pas modifier à la main.
+# Configuration reprise de compose.prod.yaml de STUD-RP/keycloak-auth, avec le PostgreSQL et le relais SMTP communs.
+name: studrp-keycloak
+
+services:
+  keycloak:
+    image: {{ keycloak_image }}
+    container_name: {{ keycloak_container }}
+    restart: unless-stopped
+    # Image déjà construite (kc.sh build). --import-realm : importe le realm studrp au premier démarrage
+    # seulement ; un realm existant n'est jamais modifié.
+    command: ["start", "--optimized", "--import-realm"]
+    # KC_DB_PASSWORD, KC_BOOTSTRAP_ADMIN_PASSWORD, secrets des clients
+    env_file: ./.env
+    environment:
+      TZ: Europe/Paris
+      KC_DB_URL: jdbc:postgresql://{{ keycloak_postgres_container }}:5432/{{ keycloak_db_name }}
+      KC_DB_USERNAME: {{ keycloak_db_name }}
+      # URL publique (émetteur des jetons) ; les services qui passent par http://{{ keycloak_alias }}:8080/auth
+      # reçoivent des adresses internes (backchannel dynamique)
+      KC_HOSTNAME: "{{ keycloak_hostname }}"
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HOSTNAME_ADMIN: "http://localhost:{{ keycloak_admin_port }}/auth"
+      # Derrière la gateway : HTTP en interne, en-têtes X-Forwarded-* de confiance
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_LOG_CONSOLE_OUTPUT: json
+      # Tas Java proportionnel à la limite mémoire du conteneur
+      JAVA_OPTS_KC_HEAP: "-XX:MaxRAMPercentage=70 -XX:InitialRAMPercentage=50"
+      # Admin de démarrage du realm master : temporaire, à remplacer par des comptes nominatifs (README)
+      KC_BOOTSTRAP_ADMIN_USERNAME: {{ keycloak_bootstrap_admin }}
+      # Lus à l'import du realm seulement
+{% for name, url in keycloak_web_urls | dictsort %}
+      {{ name }}: "{{ url }}"
+{% endfor %}
+      ASSOCIATION_ROLE_ALLOWLIST: "{{ keycloak_association_roles }}"
+      SMTP_HOST: {{ smtp_container | default('studrp-smtp') }}
+      SMTP_PORT: "587"
+      SMTP_FROM: "{{ keycloak_smtp_from }}"
+      SMTP_AUTH: "false"
+      SMTP_USER: ""
+      SMTP_PASSWORD: ""
+      SMTP_STARTTLS: "false"
+    # Console d'administration : serveur seulement (tunnel SSH), jamais publiée par le tunnel Cloudflare
+    ports:
+      - "127.0.0.1:{{ keycloak_admin_port }}:8080"
+    networks:
+      default:
+        # Nom attendu par les équipes et la gateway : http://{{ keycloak_alias }}:8080/auth
+        aliases: [{{ keycloak_alias }}]
+    mem_limit: {{ keycloak_mem_limit }}
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    healthcheck:
+      # Pas de curl dans l'image : requête HTTP brute sur le port de management (9000)
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/localhost/9000 &&
+          printf 'GET /auth/health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          read -r status <&3 && [[ $$status == *' 200 '* ]]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+
+networks:
+  default:
+    name: {{ studrp_network }}
+    external: true

@@ -1,0 +1,21 @@
+---
+# Relais /auth PROVISOIRE, en attendant la gateway de l'équipe 6 : nginx publié sur le port de la gateway
+# (route du tunnel stud-api.tompr.fr). Il ne fait que la partie « Relais /auth » de
+# keycloak-auth/docs/integration/gateway.md : /auth/* → Keycloak, console et realm master bloqués,
+# connexions limitées par IP. Tout le reste répond 503.
+#
+# À désactiver (false) dans la PR qui ajoute apps/gateway.yml : même port. La CI le vérifie, et ce rôle
+# passe avant le rôle app pour libérer le port avant le démarrage de la gateway.
+auth_relay_enabled: false
+
+auth_relay_image: nginxinc/nginx-unprivileged:1.30.6-alpine
+auth_relay_container: studrp-auth-relay
+auth_relay_root: /opt/studrp/auth-relay
+auth_relay_mem_limit: 32m
+auth_relay_port: "{{ app_public_ports.gateway }}"
+auth_relay_keycloak: http://keycloak:8080
+studrp_network: studrp
+
+# Routes de connexion : 10 requêtes par minute et par IP (adresse du visiteur transmise par Cloudflare)
+auth_relay_login_rate: 10r/m
+auth_relay_login_burst: 10
